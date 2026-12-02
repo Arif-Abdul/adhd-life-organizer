@@ -4,17 +4,43 @@ AI-powered personal organizer for people who struggle with organizing responsibi
 
 ## Status
 
-Development specification complete (v2.1). Project scaffolding in progress.
+Development specification complete (v2.1). Scaffolding phase completed; development in progress.
 
-## Planned stack
+## Tech stack
 
-- Frontend: Next.js, React, TypeScript, Tailwind CSS
-- Backend: Python, FastAPI, Pydantic, SQLAlchemy, Alembic
-- Database: PostgreSQL
+- **Frontend:** Next.js, React, TypeScript, Tailwind CSS
+- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, Alembic
+- **Database:** PostgreSQL
 
-## Next steps
+## Getting started (milestone 1 baseline)
 
-1. Initialize frontend and backend applications.
-2. Configure database and environment variables.
-3. Set up authentication and data isolation.
-4. Implement core task management workflows.
+### Backend
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Health check: `GET /api/v1/health`
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+## Environment
+
+Copy `.env.example` to `.env` and fill in values (database, secrets, AI, Google Calendar).
+
+## Documentation
+
+- Architecture: `docs/architecture.md`
+- API: `docs/api.md`
+- Database: `docs/database.md`
+- Development log: `docs/development-log.md`
