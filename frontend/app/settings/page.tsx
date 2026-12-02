@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { API_BASE_URL, logout } from "@/lib/api";
+import { logout, me } from "@/lib/api";
 import { User } from "@/lib/api";
 import AppNav from "@/components/AppNav";
 
@@ -15,10 +15,10 @@ export default function SettingsPage() {
     let cancelled = false;
     async function load() {
       try {
-        const u = await fetch(`${API_BASE_URL}/api/v1/auth/me`).then((r) => r.json());
+        const u = await me();
         if (!cancelled) setUser(u);
       } catch {
-        // ignore; user state stays null
+        // ignore; user state stays null (redirect handled by api client on 401)
       } finally {
         if (!cancelled) setLoading(false);
       }

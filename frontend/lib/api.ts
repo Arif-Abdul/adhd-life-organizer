@@ -17,6 +17,61 @@ export interface LoginResponse {
   token_type: string;
 }
 
+export interface Task {
+  id: number;
+  user_id: number;
+  title: string;
+  description: string | null;
+  category: string;
+  priority: string;
+  status: string;
+  due_at: string | null;
+  estimated_duration_minutes: number | null;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  completed_at: string | null;
+  source_text: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface Subtask {
+  id: number;
+  user_id: number;
+  parent_task_id: number;
+  title: string;
+  description: string | null;
+  position: number;
+  status: string;
+  estimated_duration_minutes: number | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface TaskInput {
+  title: string;
+  description?: string | null;
+  category?: string;
+  priority?: string;
+  status?: string;
+  due_at?: string | null;
+  estimated_duration_minutes?: number | null;
+  source_text?: string | null;
+}
+
+export const CATEGORIES = ["Work", "Personal", "Education", "Health", "Household", "Financial", "Other"] as const;
+export const PRIORITIES = ["Low", "Normal", "High", "Urgent"] as const;
+export const STATUSES = ["Inbox", "To do", "In progress", "Completed", "Postponed", "Archived"] as const;
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return window.localStorage.getItem(TOKEN_KEY);
@@ -43,8 +98,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     credentials: "include",
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
+    clearToken();
+    window.location.href = "/login";
+    throw new ApiError("Session expired", 401);
+  }
   if (!res.ok) {
-    throw new Error(typeof data.detail === "string" ? data.detail : `Request failed with status ${res.status}`);
+    throw new ApiError(typeof data.detail === "string" ? data.detail : `Request failed with status ${res.status}`, res.status);
   }
   return data as T;
 }
@@ -61,10 +121,69 @@ export async function login(input: { email: string; password: string }): Promise
 }
 
 export async function logout(): Promise<void> {
-  await request("/auth/logout", { method: "POST" });
-  clearToken();
+  try {
+    await request("/auth/logout", { method: "POST" });
+  } finally {
+    clearToken();
+  }
 }
 
 export async function me(): Promise<User> {
   return request<User>("/auth/me");
+}
+
+export async function listTasks(filters: {
+  status?: string;
+  category?: string;
+  priority?: string;
+  search?: string;
+} = {}): Promise<Task[]> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  const qs = params.toString();
+  return request<Task[]>(`/tasks${qs ? `?${qs}` : ""}`);
+}
+
+export async function getTask(id: number): Promise<Task> {
+  return request<Task>(`/tasks/${id}`);
+}
+
+export async function createTask(input: TaskInput): Promise<Task> {
+  return request<Task>("/tasks", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function updateTask(id: number, input: Partial<TaskInput>): Promise<Task> {
+  return request<Task>(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export async function deleteTask(id: number): Promise<void> {
+  await request(`/tasks/${id}`, { method: "DELETE" });
+}
+
+export async function completeTask(id: number): Promise<Task> {
+  return request<Task>(`/tasks/${id}/complete`, { method: "POST" });
+}
+
+export async function listSubtasks(taskId: number): Promise<Subtask[]> {
+  return request<Subtask[]>(`/tasks/${taskId}/subtasks`);
+}
+
+export async function createSubtask(
+  taskId: number,
+  input: { title: string; description?: string | null; position?: number; estimated_duration_minutes?: number | null },
+): Promise<Subtask> {
+  return request<Subtask>(`/tasks/${taskId}/subtasks`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function updateSubtask(
+  subtaskId: number,
+  input: { title?: string; description?: string | null; position?: number; status?: string; estimated_duration_minutes?: number | null },
+): Promise<Subtask> {
+  return request<Subtask>(`/subtasks/${subtaskId}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export async function deleteSubtask(subtaskId: number): Promise<void> {
+  await request(`/subtasks/${subtaskId}`, { method: "DELETE" });
 }

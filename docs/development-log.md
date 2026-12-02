@@ -128,3 +128,58 @@ Next recommended task: **Milestone 4 — Task Management**.
 ### Next recommended development step
 **Milestone 4 — Task Management**: task CRUD endpoints, subtasks, inbox processing,
 task status transitions, dashboard data from real tasks.
+
+## Milestone 4 - Task Management (completed)
+
+### Status
+Current milestone: **4 - Task Management** — Completed
+Next recommended task: **Milestone 5 - AI Integration**.
+
+### Implemented
+- Task model (`backend/app/models/task.py`) and subtask model
+  (`backend/app/models/subtask.py`) with `ForeignKeyConstraint` declarations and
+  cascade delete.
+- Pydantic task/subtask schemas (`backend/app/schemas/task.py`).
+- Task API (`backend/app/api/routes/tasks.py`):
+  - `GET /api/v1/tasks` with status/category/priority/search filters.
+  - `POST /api/v1/tasks` (201), `GET/PATCH/DELETE /api/v1/tasks/{id}`.
+  - `POST /api/v1/tasks/{id}/complete` records the completion timestamp.
+  - `GET/POST /api/v1/tasks/{id}/subtasks`.
+  - `PATCH/DELETE /api/v1/subtasks/{id}` (separate `/subtasks` router).
+  - Ownership enforced through `_get_owned_task` (404 for other users' records).
+  - Write endpoints rate-limited.
+- Migration `backend/migrations/versions/0003_tasks_subtasks.py` applied to PostgreSQL.
+- Backend tests (`backend/tests/test_tasks.py`): CRUD flow, filters, subtask flow,
+  completion, and cross-user isolation.
+- Frontend wired to the real API:
+  - `frontend/lib/api.ts`: typed task/subtask client, shared status/category/priority
+    constants, 401 redirect handling.
+  - `frontend/components/TaskCard.tsx`: calm task summary with complete toggle.
+  - `/tasks`: live list, filters, search, create form, complete action.
+  - `/tasks/[id]`: full edit form, status/priority/category/due/estimate, complete,
+    delete, subtask add/toggle/reorder/delete, original capture display.
+  - `/dashboard`: real next-action recommendation, today's tasks, progress, and quick
+    capture that creates an Inbox item.
+  - `/inbox`: real capture list, "move to tasks" processing, delete.
+  - ESLint-size cleanup: removed accidental `E:\Code\adhp` stray directory.
+
+### Tested
+- Backend: `python -m pytest backend/tests -q` → **6 passed** (auth + tasks).
+- API smoke test against real PostgreSQL (uvicorn on 127.0.0.1:8000): register, login,
+  create task, add subtask, patch subtask, complete task, filter completed list, delete
+  task — all succeeded.
+- Frontend: `npm run build` completes successfully with all routes.
+
+### Known issues
+- Web sessions use a Bearer token in `localStorage`; the httpOnly cookie is scoped to
+  `/api/v1/auth`. Revisit cookie-only auth + CSRF protection before public deployment.
+- Inbox capture currently stores raw text as an Inbox task; AI parsing/structuring is
+  Milestone 5.
+- Subtask reordering is up/down only (sufficient for MVP; drag-and-drop later).
+
+### Remaining for Milestone 4
+- None.
+
+### Next recommended development step
+**Milestone 5 - AI Integration**: provider interface, configuration, inbox parsing,
+task categorization/breakdown, structured-output validation, and AI error handling.
