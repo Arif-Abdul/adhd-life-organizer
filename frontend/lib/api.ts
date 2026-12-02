@@ -60,6 +60,38 @@ export interface TaskInput {
   source_text?: string | null;
 }
 
+export interface AISubtaskSuggestion {
+  title: string;
+  estimated_duration_minutes: number | null;
+}
+
+export interface AITaskSuggestion {
+  title: string;
+  description: string | null;
+  category: string;
+  priority: string;
+  due_at: string | null;
+  estimated_duration_minutes: number | null;
+  subtasks: AISubtaskSuggestion[];
+  needs_clarification: boolean;
+  clarification_question: string | null;
+}
+
+export interface AIStatus {
+  available: boolean;
+  provider: string;
+  model: string;
+  dev_mode: boolean;
+  message: string;
+}
+
+export interface AIParseResponse {
+  provider: string;
+  model: string;
+  dev_mode: boolean;
+  tasks: AITaskSuggestion[];
+}
+
 export const CATEGORIES = ["Work", "Personal", "Education", "Health", "Household", "Financial", "Other"] as const;
 export const PRIORITIES = ["Low", "Normal", "High", "Urgent"] as const;
 export const STATUSES = ["Inbox", "To do", "In progress", "Completed", "Postponed", "Archived"] as const;
@@ -186,4 +218,12 @@ export async function updateSubtask(
 
 export async function deleteSubtask(subtaskId: number): Promise<void> {
   await request(`/subtasks/${subtaskId}`, { method: "DELETE" });
+}
+
+export async function getAIStatus(): Promise<AIStatus> {
+  return request<AIStatus>("/ai/status");
+}
+
+export async function parseInbox(text: string): Promise<AIParseResponse> {
+  return request<AIParseResponse>("/ai/parse-inbox", { method: "POST", body: JSON.stringify({ text }) });
 }

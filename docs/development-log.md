@@ -183,3 +183,64 @@ Next recommended task: **Milestone 5 - AI Integration**.
 ### Next recommended development step
 **Milestone 5 - AI Integration**: provider interface, configuration, inbox parsing,
 task categorization/breakdown, structured-output validation, and AI error handling.
+
+## Milestone 5 - AI Integration (completed)
+
+### Status
+Current milestone: **5 - AI Integration** — Completed
+Next recommended task: **Milestone 6 - AI Assistant and Recommendations**.
+
+### Implemented
+- Provider-independent AI layer (`backend/app/services/ai/`):
+  - `schemas.py`: validated task/subtask suggestions, category/priority alias
+    normalization, duration limits, subtask/task caps, nullable deadlines.
+  - `providers.py`: OpenAI-compatible transport (OpenAI, Groq, Gemini, Ollama,
+    custom), one safe schema-repair retry, and a deterministic local mock provider.
+  - `service.py`: provider status/factory, dev-only mock enforcement, timeouts,
+    availability messages, and a single `AIService` entry point.
+- Configuration (`backend/app/core/config.py`): `AI_PROVIDER`, `AI_API_KEY`,
+  `AI_MODEL`, `AI_BASE_URL`, `OLLAMA_BASE_URL`, `AI_TIMEOUT_SECONDS`, plus URL and
+  `.env` loading.
+- AI routes (`backend/app/api/routes/ai.py`):
+  - `GET /api/v1/ai/status` — availability, provider, model, dev-mode flag, message.
+  - `POST /api/v1/ai/parse-inbox` — authenticated, rate-limited, validated
+    suggestions; never saves automatically.
+  - Errors: 503 unavailable, 502 invalid provider output, 422 empty/oversized input.
+- Frontend:
+  - Typed AI client functions and `AIStatus`/suggestion types.
+  - Inbox review flow: "Structure with AI", editable suggestion cards (title,
+    category, priority, due date, estimate, subtasks), per-item selection, discard,
+    and "Save selected" which creates tasks + subtasks through normal endpoints.
+  - Clear dev-mode banner and unavailable-state copy; manual capture always works.
+  - Settings shows live AI status and explains what is sent to the provider.
+  - `/ai` is an honest "assistant not connected yet" state instead of a fake reply.
+- Documentation: README rewritten with current setup, AI configuration/privacy;
+  added `docs/architecture.md`, `docs/api.md`, `docs/database.md`; refreshed
+  `.env.example`; added `httpx` dependency.
+
+### Tested
+- Backend: `python -m pytest backend/tests -q` → **17 passed**.
+  - AI status (unconfigured, hosted key missing, mock in production).
+  - Mock parsing of the plan's example capture → 4 tasks, correct categories,
+    deadline attached to the website task, breakdown subtasks.
+  - Empty input rejected; schema alias normalization/caps/empty-title rejection.
+  - Code-fence JSON extraction and one-retry repair path.
+- Live API with `AI_PROVIDER=mock`: status reports dev mode; parse returns provider
+  `mock`, 4 validated suggestions.
+- Frontend: `npm run build` completes with all routes.
+
+### Known issues
+- Hosted provider calls have not been exercised against a real API key in this
+  environment; wiring is standard OpenAI-compatible chat completions with schema
+  validation and retry.
+- The dev mock is a heuristic parser. It is labelled as development mode and is
+  refused in production.
+- Chat/assistant tools and conversation history are intentionally not implemented yet.
+
+### Remaining for Milestone 5
+- None.
+
+### Next recommended development step
+**Milestone 6 - AI Assistant and Recommendations**: conversation history, authorized
+task tools, daily planning, next-action recommendations, and confirmation before
+consequential changes.

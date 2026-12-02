@@ -8,7 +8,18 @@ class Settings(BaseSettings):
     secret_key: str = "dev-insecure-local-development-secret-key-123"
     environment: str = "development"
 
-    model_config = {"env_file": ".env"}
+    frontend_url: str = "http://localhost:3000"
+    backend_url: str = "http://localhost:8000"
+
+    # AI provider configuration. Empty AI_PROVIDER means AI features are disabled.
+    ai_provider: str = ""
+    ai_api_key: str = ""
+    ai_model: str = ""
+    ai_base_url: str = ""
+    ollama_base_url: str = "http://127.0.0.1:11434/v1"
+    ai_timeout_seconds: float = 30.0
+
+    model_config = {"env_file": (".env", "backend/.env")}
 
 
 settings = Settings()

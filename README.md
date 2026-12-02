@@ -1,32 +1,67 @@
 # ADHD Life Organizer
 
-AI-powered personal organizer for people who struggle with organizing responsibilities, prioritizing tasks, starting and finishing tasks, and managing time.
+A calm, privacy-minded life organizer for people with ADHD: capture messy thoughts,
+turn them into realistic tasks, and always have one clear next step.
 
 ## Status
 
-Development specification complete (v2.1). Scaffolding phase completed; development in progress.
+- Milestone 1 — Foundation: complete
+- Milestone 2 — Authentication: complete
+- Milestone 3 — Main UI: complete
+- Milestone 4 — Task Management: complete
+- Milestone 5 — AI Integration: complete
+- Next: Milestone 6 — AI Assistant and Recommendations
 
 ## Tech stack
 
-- **Frontend:** Next.js, React, TypeScript, Tailwind CSS
-- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy, Alembic
-- **Database:** PostgreSQL
+- **Frontend:** Next.js 16 (App Router), React, TypeScript, Tailwind CSS
+- **Backend:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2, Alembic
+- **Database:** PostgreSQL 16+
+- **AI:** provider-independent layer (OpenAI, Groq, Gemini, Ollama, or a local
+  development mock)
 
-## Getting started (milestone 1 baseline)
+## Prerequisites
 
-### Backend
+- Python 3.12 or newer
+- Node.js 20 or newer
+- PostgreSQL 16 or newer
+
+## Quick start
+
+### 1. Database
+
+Create a database (the examples below assume PostgreSQL on `127.0.0.1:5433`; change the
+port to match your installation):
 
 ```bash
-cd backend
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+createdb -h 127.0.0.1 -p 5433 adhd
 ```
 
-Health check: `GET /api/v1/health`
+### 2. Environment
 
-### Frontend
+Copy `.env.example` to `.env` at the repository root and fill in the values you need:
+
+```bash
+cp .env.example .env
+```
+
+At minimum, set `DATABASE_URL` and a strong `SECRET_KEY`. AI and Google Calendar values
+are optional; task management works without them.
+
+### 3. Backend
+
+Run from the **repository root** so the `backend.app` package resolves:
+
+```bash
+pip install -r backend/requirements.txt
+python -m alembic -c backend/alembic.ini upgrade head
+python -m uvicorn backend.app.main:app --reload --port 8000
+```
+
+- Health check: `GET /api/v1/health`
+- Interactive API docs: `http://localhost:8000/docs`
+
+### 4. Frontend
 
 ```bash
 cd frontend
@@ -34,9 +69,73 @@ npm install
 npm run dev
 ```
 
-## Environment
+Open `http://localhost:3000`. Set `NEXT_PUBLIC_API_URL` if the backend is not on
+`http://localhost:8000`.
 
-Copy `.env.example` to `.env` and fill in values (database, secrets, AI, Google Calendar).
+## AI configuration
+
+AI is optional. The app never invents an AI result: when no provider is configured,
+structuring controls are hidden or clearly marked as unavailable.
+
+| Variable | Purpose |
+| --- | --- |
+| `AI_PROVIDER` | `openai`, `groq`, `gemini`, `ollama`, `custom`, or `mock` |
+| `AI_API_KEY` | API key for hosted providers (not needed for Ollama or mock) |
+| `AI_MODEL` | Override the provider's default model |
+| `AI_BASE_URL` | Base URL for a custom OpenAI-compatible provider |
+| `OLLAMA_BASE_URL` | Ollama OpenAI-compatible base URL (default `http://127.0.0.1:11434/v1`) |
+| `AI_TIMEOUT_SECONDS` | Request timeout (default 30) |
+
+### Development mock mode
+
+Set `AI_PROVIDER=mock` to exercise the full inbox-review flow without sending data
+anywhere. Suggestions come from a local rule-based parser and the UI labels them as
+development mode. The mock is refused outside `ENVIRONMENT=development|test`.
+
+### Privacy
+
+Only the text you submit for structuring is sent to the configured provider. Tasks,
+conversations, account details, and other user records are never included in the request.
+The parsed result is validated before it is shown; nothing is saved until the user
+reviews and accepts it. See `docs/architecture.md` for details.
+
+### Local Ollama example
+
+```bash
+ollama pull llama3.1
+```
+
+```env
+AI_PROVIDER=ollama
+AI_MODEL=llama3.1
+```
+
+## Tests
+
+```bash
+python -m pytest backend/tests -q
+cd frontend && npm run build
+```
+
+## Project layout
+
+```
+backend/
+  app/
+    api/routes/      auth, tasks, AI endpoints
+    core/            config, security, rate limiting
+    db/              SQLAlchemy base/session
+    models/          user, task, subtask, password reset token
+    schemas/         Pydantic request/response models
+    services/ai/     provider interface, providers, validation, service layer
+  migrations/        Alembic revisions
+  tests/             backend tests
+frontend/
+  app/               Next.js routes
+  components/        shared UI
+  lib/api.ts         typed API client
+docs/                architecture, API, database, development log
+```
 
 ## Documentation
 

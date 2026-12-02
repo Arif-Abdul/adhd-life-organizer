@@ -1,0 +1,94 @@
+# API
+
+Base path: `/api/v1`. JSON in, JSON out. Protected endpoints require
+`Authorization: Bearer <access_token>` and return `401` without a valid token.
+
+## Health
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/health` | Liveness check |
+
+## Auth
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/auth/register` | Create an account. Returns the user (`201`). |
+| POST | `/auth/login` | Verify credentials. Returns user + access token; sets auth cookie. |
+| POST | `/auth/logout` | Clear the auth cookie. |
+| GET | `/auth/me` | Current user profile. |
+| POST | `/auth/forgot-password` | Start a reset (no email delivery yet). |
+| POST | `/auth/reset-password` | Consume a reset token and set a new password. |
+
+## Tasks
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/tasks` | List the user's tasks. Filters: `status`, `category`, `priority`, `search`. |
+| POST | `/tasks` | Create a task (`201`). |
+| GET | `/tasks/{task_id}` | Read one task. |
+| PATCH | `/tasks/{task_id}` | Update fields. |
+| DELETE | `/tasks/{task_id}` | Delete task and subtasks. |
+| POST | `/tasks/{task_id}/complete` | Mark complete and record `completed_at`. |
+
+Task fields: `title`, `description`, `category`, `priority`, `status`, `due_at`,
+`estimated_duration_minutes`, `scheduled_start`, `scheduled_end`, `source_text`.
+
+Statuses: `Inbox`, `To do`, `In progress`, `Completed`, `Postponed`, `Archived`.
+Categories: `Work`, `Personal`, `Education`, `Health`, `Household`, `Financial`,
+`Other`. Priorities: `Low`, `Normal`, `High`, `Urgent`.
+
+## Subtasks
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/tasks/{task_id}/subtasks` | List subtasks ordered by position. |
+| POST | `/tasks/{task_id}/subtasks` | Create a subtask (`201`). |
+| PATCH | `/subtasks/{subtask_id}` | Update title/description/position/status/estimate. |
+| DELETE | `/subtasks/{subtask_id}` | Delete a subtask. |
+
+## AI
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/ai/status` | Availability, provider, model, dev-mode flag, message. |
+| POST | `/ai/parse-inbox` | Validate and structure raw text into task suggestions. Nothing is saved. |
+
+`POST /ai/parse-inbox` request:
+
+```json
+{ "text": "I have to finish the website and buy groceries before Thursday." }
+```
+
+Response:
+
+```json
+{
+  "provider": "mock",
+  "model": "rule-based-dev",
+  "dev_mode": true,
+  "tasks": [
+    {
+      "title": "Finish the website",
+      "description": null,
+      "category": "Work",
+      "priority": "Normal",
+      "due_at": "2026-12-03T17:00:00+05:30",
+      "estimated_duration_minutes": null,
+      "subtasks": [{ "title": "Decide what to include", "estimated_duration_minutes": null }],
+      "needs_clarification": false,
+      "clarification_question": null
+    }
+  ]
+}
+```
+
+Errors: `503` when AI is unavailable, `502` when the provider returns unusable output,
+`422` for empty/oversized text (max 4000 characters).
+
+## Ownership rules
+
+- The user ID always comes from the access token.
+- Reading or changing another user's task/subtask returns `404`.
+- AI parsing does not read or write user records; the client saves accepted suggestions
+  through the normal task endpoints.

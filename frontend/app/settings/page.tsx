@@ -2,21 +2,25 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { logout, me } from "@/lib/api";
-import { User } from "@/lib/api";
+import { getAIStatus, logout, me } from "@/lib/api";
+import { AIStatus, User } from "@/lib/api";
 import AppNav from "@/components/AppNav";
 
 export default function SettingsPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [ai, setAi] = useState<AIStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
-        const u = await me();
-        if (!cancelled) setUser(u);
+        const [u, a] = await Promise.all([me(), getAIStatus().catch(() => null)]);
+        if (!cancelled) {
+          setUser(u);
+          setAi(a);
+        }
       } catch {
         // ignore; user state stays null (redirect handled by api client on 401)
       } finally {
@@ -62,7 +66,35 @@ export default function SettingsPage() {
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">AI configuration</h2>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">AI provider status will appear here once configured.</p>
+          {ai ? (
+            <div className="mt-3 flex flex-col gap-1 text-sm">
+              <p className="flex items-center gap-2">
+                <span className={`h-2 w-2 rounded-full ${ai.available ? "bg-emerald-500" : "bg-zinc-400"}`} />
+                <span className="font-medium">{ai.available ? "Available" : "Unavailable"}</span>
+                {ai.dev_mode ? (
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                    dev mode
+                  </span>
+                ) : null}
+              </p>
+              {ai.provider ? (
+                <p>
+                  <span className="font-medium">Provider:</span> {ai.provider}
+                </p>
+              ) : null}
+              {ai.model ? (
+                <p>
+                  <span className="font-medium">Model:</span> {ai.model}
+                </p>
+              ) : null}
+              <p className="text-zinc-600 dark:text-zinc-400">{ai.message}</p>
+              <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+                Only the text you submit for structuring is sent to the configured provider. Task management works without AI.
+              </p>
+            </div>
+          ) : (
+            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Could not load AI status.</p>
+          )}
         </section>
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
