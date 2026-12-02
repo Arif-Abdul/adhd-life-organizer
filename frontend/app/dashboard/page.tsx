@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import AppNav from "@/components/AppNav";
 import TaskCard from "@/components/TaskCard";
-import { ApiError, completeTask, createTask, listTasks, type Task } from "@/lib/api";
+import { ApiError, completeTask, createTask, getDailyPlan, listTasks, type DailyPlan, type Task } from "@/lib/api";
 
 const PRIORITY_ORDER: Record<string, number> = { Urgent: 0, High: 1, Normal: 2, Low: 3 };
 
@@ -20,15 +20,18 @@ export default function DashboardPage() {
   const [thought, setThought] = useState("");
   const [captured, setCaptured] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [plan, setPlan] = useState<DailyPlan | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState<Date | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (showSpinner = true) => {
+    if (showSpinner) setLoading(true);
     setError(null);
     try {
-      setTasks(await listTasks());
+      const [taskList, dailyPlan] = await Promise.all([listTasks(), getDailyPlan().catch(() => null)]);
+      setTasks(taskList);
+      setPlan(dailyPlan);
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         setError(err instanceof Error ? err.message : "Could not load tasks");
@@ -50,7 +53,7 @@ export default function DashboardPage() {
     : "";
 
   const openTasks = useMemo(() => tasks.filter((t) => t.status !== "Completed" && t.status !== "Archived"), [tasks]);
-  const nextAction = useMemo(
+  const localNextAction = useMemo(
     () =>
       [...openTasks].sort((a, b) => {
         const priority = (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2);
@@ -61,10 +64,11 @@ export default function DashboardPage() {
       })[0],
     [openTasks],
   );
-  const todayTasks = useMemo(
-    () => openTasks.filter((t) => t.status === "In progress" || isToday(t.due_at)),
-    [openTasks],
-  );
+  const nextAction = plan?.focus_task ?? localNextAction;
+  const todayTasks = plan
+    ? plan.today_tasks
+    : openTasks.filter((t) => t.status === "In progress" || isToday(t.due_at));
+  const upcomingDeadlines = plan?.upcoming_deadlines ?? [];
   const completedCount = tasks.filter((t) => t.status === "Completed").length;
 
   async function onCapture(e: React.FormEvent) {
@@ -90,6 +94,7 @@ export default function DashboardPage() {
     try {
       const updated = await completeTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      void load(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not complete task");
     }
@@ -121,13 +126,18 @@ export default function DashboardPage() {
             {loading ? (
               <p className="text-sm text-zinc-500 dark:text-zinc-400">Finding your next step…</p>
             ) : nextAction ? (
-              <Link href={`/tasks/${nextAction.id}`} className="block">
-                <p className="text-lg font-medium">{nextAction.title}</p>
-                <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-                  {nextAction.priority} priority · {nextAction.category}
-                  {nextAction.estimated_duration_minutes ? ` · ${nextAction.estimated_duration_minutes} min` : ""}
-                </p>
-              </Link>
+              <div>
+                <Link href={`/tasks/${nextAction.id}`} className="block">
+                  <p className="text-lg font-medium">{nextAction.title}</p>
+                  <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                    {nextAction.priority} priority · {nextAction.category}
+                    {nextAction.estimated_duration_minutes ? ` · ${nextAction.estimated_duration_minutes} min` : ""}
+                  </p>
+                </Link>
+                {plan?.reason ? (
+                  <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">{plan.reason}</p>
+                ) : null}
+              </div>
             ) : (
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 Nothing waiting. Capture a thought below when something comes up.
@@ -177,6 +187,24 @@ export default function DashboardPage() {
             )}
           </div>
         </section>
+
+        {upcomingDeadlines.length > 0 ? (
+          <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+            <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Coming up this week</h2>
+            <ul className="mt-3 flex flex-col gap-2">
+              {upcomingDeadlines.map((task) => (
+                <li key={task.id}>
+                  <Link href={`/tasks/${task.id}`} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="font-medium">{task.title}</span>
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                      {task.due_at ? new Date(task.due_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : ""}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Progress</h2>

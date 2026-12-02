@@ -9,7 +9,7 @@ from backend.app.services.ai.providers import (
     OpenAICompatibleProvider,
     ProviderUnavailable,
 )
-from backend.app.services.ai.schemas import AIHealthStatus, AIParseResult
+from backend.app.services.ai.schemas import AIHealthStatus, AIParseResult, AIChatResult
 
 PROVIDER_DEFAULTS: dict[str, tuple[str, str]] = {
     # provider: (base_url, default_model)
@@ -135,6 +135,15 @@ class AIService:
     async def parse_inbox(self, text: str) -> AIParseResult:
         provider = _build_provider()
         return await provider.parse_inbox(text)
+
+    async def chat(
+        self,
+        user_message: str,
+        history: list[dict[str, str]],
+        tasks: list[dict],
+    ) -> AIChatResult:
+        provider = _build_provider()
+        return await provider.chat(user_message, history, tasks)
 
 
 ai_service = AIService()

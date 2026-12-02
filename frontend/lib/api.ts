@@ -92,6 +92,51 @@ export interface AIParseResponse {
   tasks: AITaskSuggestion[];
 }
 
+export interface Conversation {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  conversation_id: number;
+  role: "user" | "assistant" | string;
+  content: string;
+  actions: AssistantAction[] | null;
+  actions_status: "pending" | "applied" | "dismissed" | null;
+  created_at: string;
+}
+
+export interface AssistantAction {
+  type: "create_task" | "update_task" | "complete_task" | "create_subtask" | string;
+  task_id?: number;
+  task_title?: string | null;
+  title?: string;
+  status?: string;
+}
+
+export interface ChatResponse {
+  conversation: Conversation;
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
+}
+
+export interface ApplyResponse {
+  message: ChatMessage;
+  results: Array<{ type: string; status: string; task_id?: number; title?: string }>;
+}
+
+export interface DailyPlan {
+  date: string;
+  focus_task: Task | null;
+  reason: string;
+  today_tasks: Task[];
+  upcoming_deadlines: Task[];
+  note: string;
+}
+
 export const CATEGORIES = ["Work", "Personal", "Education", "Health", "Household", "Financial", "Other"] as const;
 export const PRIORITIES = ["Low", "Normal", "High", "Urgent"] as const;
 export const STATUSES = ["Inbox", "To do", "In progress", "Completed", "Postponed", "Archived"] as const;
@@ -226,4 +271,39 @@ export async function getAIStatus(): Promise<AIStatus> {
 
 export async function parseInbox(text: string): Promise<AIParseResponse> {
   return request<AIParseResponse>("/ai/parse-inbox", { method: "POST", body: JSON.stringify({ text }) });
+}
+
+export async function listConversations(): Promise<Conversation[]> {
+  return request<Conversation[]>("/ai/conversations");
+}
+
+export async function getConversation(id: number): Promise<{ conversation: Conversation; messages: ChatMessage[] }> {
+  return request<{ conversation: Conversation; messages: ChatMessage[] }>(`/ai/conversations/${id}`);
+}
+
+export async function deleteConversation(id: number): Promise<void> {
+  await request(`/ai/conversations/${id}`, { method: "DELETE" });
+}
+
+export async function sendChatMessage(message: string, conversationId?: number): Promise<ChatResponse> {
+  return request<ChatResponse>("/ai/chat", {
+    method: "POST",
+    body: JSON.stringify({ message, conversation_id: conversationId ?? null }),
+  });
+}
+
+export async function applyAssistantActions(messageId: number): Promise<ApplyResponse> {
+  return request<ApplyResponse>(`/ai/messages/${messageId}/apply`, { method: "POST" });
+}
+
+export async function dismissAssistantActions(messageId: number): Promise<ChatMessage> {
+  return request<ChatMessage>(`/ai/messages/${messageId}/dismiss`, { method: "POST" });
+}
+
+export async function getRecommendNext(): Promise<{ task: Task | null; reason: string }> {
+  return request<{ task: Task | null; reason: string }>("/ai/recommend-next");
+}
+
+export async function getDailyPlan(): Promise<DailyPlan> {
+  return request<DailyPlan>("/ai/daily-plan");
 }

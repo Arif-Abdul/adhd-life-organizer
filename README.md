@@ -10,7 +10,8 @@ turn them into realistic tasks, and always have one clear next step.
 - Milestone 3 — Main UI: complete
 - Milestone 4 — Task Management: complete
 - Milestone 5 — AI Integration: complete
-- Next: Milestone 6 — AI Assistant and Recommendations
+- Milestone 6 — AI Assistant and Recommendations: complete
+- Next: Milestone 7 — Testing and MVP Release
 
 ## Tech stack
 
@@ -88,9 +89,18 @@ structuring controls are hidden or clearly marked as unavailable.
 
 ### Development mock mode
 
-Set `AI_PROVIDER=mock` to exercise the full inbox-review flow without sending data
-anywhere. Suggestions come from a local rule-based parser and the UI labels them as
-development mode. The mock is refused outside `ENVIRONMENT=development|test`.
+Set `AI_PROVIDER=mock` to exercise the full inbox-review and assistant flow without
+sending data anywhere. Suggestions come from a local rule-based parser and the UI
+labels them as development mode. The mock is refused outside
+`ENVIRONMENT=development|test`.
+
+### Assistant
+
+The `/ai` screen keeps conversation history, shows the user's own tasks to the model,
+and proposes task changes. Proposed changes are displayed as a review card and are
+only written after the user presses **Apply**. Dismissing or re-applying is refused.
+The dashboard's next step, today's tasks, and upcoming deadlines come from a
+deterministic planner that also works with no AI provider configured.
 
 ### Privacy
 
@@ -125,9 +135,10 @@ backend/
     api/routes/      auth, tasks, AI endpoints
     core/            config, security, rate limiting
     db/              SQLAlchemy base/session
-    models/          user, task, subtask, password reset token
+    models/          user, task, subtask, password reset token, conversation, message
     schemas/         Pydantic request/response models
     services/ai/     provider interface, providers, validation, service layer
+    services/assistant.py  assistant context, confirmed actions, planning
   migrations/        Alembic revisions
   tests/             backend tests
 frontend/

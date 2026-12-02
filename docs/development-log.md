@@ -244,3 +244,73 @@ Next recommended task: **Milestone 6 - AI Assistant and Recommendations**.
 **Milestone 6 - AI Assistant and Recommendations**: conversation history, authorized
 task tools, daily planning, next-action recommendations, and confirmation before
 consequential changes.
+
+## Milestone 6 - AI Assistant and Recommendations (completed)
+
+### Status
+Current milestone: **6 - AI Assistant and Recommendations** — Completed
+Next recommended task: **Milestone 7 - Testing and MVP Release**.
+
+### Implemented
+- Data model and migration `0004_conversations_messages.py`:
+  - `conversations` (user-scoped, title, timestamps).
+  - `messages` (role, content, proposed `actions`, `actions_status`,
+    `applied_at`), both cascading from the user and conversation.
+- Assistant schemas (`backend/app/services/ai/schemas.py`):
+  - `CreateTaskAction`, `UpdateTaskAction`, `CompleteTaskAction`,
+    `CreateSubtaskAction`, and `AIChatResult`.
+  - Action payloads reuse the same category/priority/due-date normalizers as
+    inbox parsing; actions are capped and always require confirmation.
+- Providers (`backend/app/services/ai/providers.py`):
+  - `chat()` on the provider interface.
+  - OpenAI-compatible chat with the same JSON extraction, validation, and one
+    repair retry as inbox parsing.
+  - Deterministic dev mock for recommendations, task creation, completion, and
+    breakdown, all built from the authenticated user's task list only.
+- Assistant services:
+  - `backend/app/services/assistant.py` serializes only the user's tasks,
+    sanitizes proposed actions against ownership, applies confirmed actions,
+    computes the next-action recommendation, and builds the daily plan.
+  - `backend/app/services/ai/service.py` exposes `AIService.chat`.
+- Routes (`backend/app/api/routes/assistant.py`):
+  - `GET /ai/conversations`, `GET /ai/conversations/{id}`,
+    `DELETE /ai/conversations/{id}`.
+  - `POST /ai/chat` — stores history, proposes actions, writes nothing else.
+  - `POST /ai/messages/{id}/apply` and `/dismiss` — explicit confirmation;
+    applying twice returns `409`.
+  - `GET /ai/recommend-next` and `GET /ai/daily-plan` — deterministic, no
+    provider required.
+  - Cross-user conversation and message access returns `404`.
+- Frontend:
+  - `/ai` is now a working assistant: conversation history, new conversation,
+    suggested prompts, dev-mode banner, unavailable state, and proposed-action
+    cards with Apply/Dismiss.
+  - Dashboard uses the daily plan for the next step, its reason, today's tasks,
+    and upcoming deadlines; completion refreshes the plan.
+  - Typed assistant client functions in `frontend/lib/api.ts`.
+- Tests (`backend/tests/test_assistant.py`, `backend/tests/conftest.py`):
+  - Confirmation gate, apply-once semantics, dismiss, completion, ownership
+    isolation, history, auth requirement, unconfigured AI, daily plan, and action
+    sanitization. Shared fixture clears the in-memory rate limiter between tests.
+- Docs: API, architecture, and database references updated for conversations,
+  messages, assistant endpoints, and migration `0004`.
+
+### Tested
+- `python -m pytest backend/tests -q` → **27 passed**.
+- Live API with `AI_PROVIDER=mock`: chat proposed 3 tasks, apply created exactly
+  3 tasks, next-action recommendation and daily plan returned the expected focus
+  task.
+- `npm run build` completes; `/ai` and updated dashboard compile.
+
+### Known issues
+- Hosted assistant calls have not been exercised against a real API key here.
+- The dev assistant is heuristic; it is labelled as development mode and refused
+  outside development/test environments.
+- Only one next-action heuristic is used (priority, due date, creation time);
+  there is no learned personalization yet.
+
+### Next recommended development step
+**Milestone 7 - Testing and MVP Release**: frontend tests, responsive layout
+checks, error-handling review, and clean-environment setup/deployment
+instructions.
+

@@ -57,7 +57,7 @@ The AI layer is provider-independent:
 
 ```
 backend/app/services/ai/
-  schemas.py     validated structured output (AITask, AISubtask, AIParseResult)
+  schemas.py     validated structured output (tasks, actions, chat result)
   providers.py   OpenAI-compatible provider + development mock
   service.py     configuration, availability, provider factory
 ```
@@ -66,7 +66,7 @@ backend/app/services/ai/
   Ollama. A `custom` provider can point `AI_BASE_URL` at any compatible server.
 - Responses are parsed as JSON and validated with Pydantic. Invalid output triggers one
   safe retry, then a clean 502 error. Model output is never executed.
-- Only the submitted text is sent to the provider. No task list, conversation, or
+- Inbox structuring sends only the submitted text. No task list, conversation, or
   account data is included.
 - Suggestions are returned to the client, where the user can edit or discard them.
   Nothing is saved until the user accepts.
@@ -74,6 +74,24 @@ backend/app/services/ai/
   development/test environments.
 - With no provider configured, the app remains fully usable for manual task management
   and clearly reports that AI is unavailable.
+
+## Assistant
+
+Conversation history, recommendations, and action confirmation live in
+`backend/app/api/routes/assistant.py` and `backend/app/services/assistant.py`.
+
+- The prompt includes only a compact JSON view of the authenticated user's own
+  tasks; no other user's data is ever loaded.
+- The model may propose `create_task`, `update_task`, `complete_task`, and
+  `create_subtask` actions. Proposed actions are validated with the same Pydantic
+  normalizers as inbox parsing, then filtered against task ownership.
+- Nothing is written during chat. `POST /ai/messages/{id}/apply` is the only path
+  that writes, and it applies pending actions exactly once. Dismissing or
+  re-applying returns `409`.
+- Recommendations and the daily plan are deterministic ranking helpers; they work
+  without an AI provider.
+- Conversations and messages are user-scoped, cascade on user deletion, and return
+  `404` on cross-user access.
 
 ## Error handling
 

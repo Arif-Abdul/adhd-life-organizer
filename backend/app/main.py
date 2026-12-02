@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.app.api.routes import ai, auth, tasks
+from backend.app.api.routes import ai, assistant, auth, tasks
 
 app = FastAPI(title="ADHD Life Organizer API", version="0.1.0")
 
@@ -19,6 +19,7 @@ app.include_router(auth.router, prefix="/api/v1")
 app.include_router(tasks.router, prefix="/api/v1")
 app.include_router(tasks.subtasks_router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
+app.include_router(assistant.router, prefix="/api/v1")
 
 
 @app.get("/api/v1/health")

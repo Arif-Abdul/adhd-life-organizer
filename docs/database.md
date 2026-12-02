@@ -68,6 +68,30 @@ python -m alembic -c backend/alembic.ini current
 | created_at | timestamptz | |
 | updated_at | timestamptz | nullable |
 
+### `conversations`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | integer | primary key |
+| user_id | integer | FK → `users.id`, cascade delete |
+| title | varchar(200) | starts as `New conversation` |
+| created_at | timestamptz | |
+| updated_at | timestamptz | nullable |
+
+### `messages`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | integer | primary key |
+| conversation_id | integer | FK → `conversations.id`, cascade delete |
+| user_id | integer | FK → `users.id`, cascade delete |
+| role | varchar(16) | `user` or `assistant` |
+| content | text | message text |
+| actions | json | proposed actions, nullable |
+| actions_status | varchar(16) | `pending`, `applied`, `dismissed`, nullable |
+| created_at | timestamptz | |
+| applied_at | timestamptz | nullable |
+
 ## Migrations
 
 | Revision | Description |
@@ -75,9 +99,13 @@ python -m alembic -c backend/alembic.ini current
 | 0001 | Initial users table |
 | 0002 | Password reset tokens |
 | 0003 | Tasks and subtasks |
+| 0004 | Conversations and messages |
 
 ## Isolation
 
 Task and subtask rows are scoped by `user_id`. API ownership checks run before every
 read/write, and cascading foreign keys keep related rows consistent when a user or task
 is deleted.
+
+Conversations and messages also carry `user_id`. Every conversation read, chat, apply,
+and dismiss path verifies ownership and returns `404` for another user's records.

@@ -86,6 +86,57 @@ Response:
 Errors: `503` when AI is unavailable, `502` when the provider returns unusable output,
 `422` for empty/oversized text (max 4000 characters).
 
+## Assistant
+
+All assistant routes require authentication and only see the current user's tasks.
+The chat route stores conversation history but applies no changes; proposed actions
+are applied only after an explicit confirmation call.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/ai/chat` | Send a message. Returns the conversation and both messages. |
+| GET | `/ai/conversations` | List the user's conversations, most recent first. |
+| GET | `/ai/conversations/{id}` | Conversation with ordered messages. |
+| DELETE | `/ai/conversations/{id}` | Delete a conversation and its messages (`204`). |
+| POST | `/ai/messages/{id}/apply` | Apply that assistant message's pending actions. |
+| POST | `/ai/messages/{id}/dismiss` | Dismiss pending actions without changes. |
+| GET | `/ai/recommend-next` | Deterministic next-action recommendation. |
+| GET | `/ai/daily-plan` | Focus task, today's tasks, upcoming deadlines, note. |
+
+`POST /ai/chat` request:
+
+```json
+{ "message": "add buy milk and call the dentist", "conversation_id": null }
+```
+
+Response (abridged):
+
+```json
+{
+  "conversation": { "id": 1, "title": "add buy milk and call the dentist", "created_at": "…", "updated_at": "…" },
+  "user_message": { "id": 1, "conversation_id": 1, "role": "user", "content": "add buy milk and call the dentist", "actions": null, "actions_status": null, "created_at": "…" },
+  "assistant_message": {
+    "id": 2,
+    "conversation_id": 1,
+    "role": "assistant",
+    "content": "I can add 2 tasks. Review the suggestion and apply it if it looks right.",
+    "actions": [{ "type": "create_task", "title": "Buy milk", "category": "Household", "priority": "Normal" }],
+    "actions_status": "pending",
+    "created_at": "…"
+  }
+}
+```
+
+Action types: `create_task`, `update_task`, `complete_task`, `create_subtask`.
+Proposed actions are validated and filtered against task ownership before they are
+stored. `apply` returns per-action results (`applied` or `skipped`); re-applying or
+applying a dismissed message returns `409`. Chat is rate-limited and returns `503`
+when no provider is configured, `502` on unusable provider output.
+
+`/ai/recommend-next` and `/ai/daily-plan` are deterministic planning helpers and do
+not require an AI provider.
+
+
 ## Ownership rules
 
 - The user ID always comes from the access token.
