@@ -177,6 +177,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
     clearToken();
+    // Hard redirect from a non-React module; this also drops any stale client state.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = "/login";
     throw new ApiError("Session expired", 401);
   }

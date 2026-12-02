@@ -4,12 +4,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.routes import ai, assistant, auth, tasks
+from backend.app.core.config import settings
 
 app = FastAPI(title="ADHD Life Organizer API", version="0.1.0")
 
+allowed_origins = {settings.frontend_url.rstrip("/")}
+if settings.environment != "production":
+    allowed_origins.update({"http://localhost:3000", "http://127.0.0.1:3000"})
+allowed_origins.discard("")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=sorted(allowed_origins),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

@@ -5,6 +5,8 @@ from collections import defaultdict, deque
 
 from fastapi import HTTPException, Request, status
 
+from backend.app.core.config import settings
+
 
 class RateLimiter:
     def __init__(self, max_requests: int = 10, window_seconds: int = 60):
@@ -22,7 +24,10 @@ class RateLimiter:
         hits.append(now)
 
 
-limiter = RateLimiter()
+limiter = RateLimiter(
+    max_requests=settings.rate_limit_max_requests,
+    window_seconds=settings.rate_limit_window_seconds,
+)
 
 
 def limiter_key(request: Request) -> str:

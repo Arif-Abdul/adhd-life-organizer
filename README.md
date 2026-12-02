@@ -11,7 +11,8 @@ turn them into realistic tasks, and always have one clear next step.
 - Milestone 4 — Task Management: complete
 - Milestone 5 — AI Integration: complete
 - Milestone 6 — AI Assistant and Recommendations: complete
-- Next: Milestone 7 — Testing and MVP Release
+- Milestone 7 — Testing and MVP Release: complete
+- Next: Milestone 8 — Google Calendar
 
 ## Tech stack
 
@@ -122,10 +123,34 @@ AI_MODEL=llama3.1
 
 ## Tests
 
+Backend (from the repository root):
+
 ```bash
 python -m pytest backend/tests -q
-cd frontend && npm run build
 ```
+
+Frontend unit tests (Vitest + Testing Library) and production build:
+
+```bash
+cd frontend
+npm run test
+npm run lint
+npm run build
+```
+
+End-to-end tests (Playwright, mobile + desktop). The config starts its own backend with
+`AI_PROVIDER=mock` and uses the production Next.js server, so build first:
+
+```bash
+cd frontend
+npx playwright install chromium   # first run only
+npm run test:e2e
+```
+
+The e2e suite covers registration, login/logout, wrong-password rejection, inbox
+capture and task completion, and responsive navigation at a mobile and a desktop
+viewport. Backend tests cover authentication, validation/error handling, user-data
+isolation, task/subtask CRUD, AI validation, and the assistant confirmation gate.
 
 ## Project layout
 
@@ -142,10 +167,12 @@ backend/
   migrations/        Alembic revisions
   tests/             backend tests
 frontend/
-  app/               Next.js routes
+  app/               Next.js routes (including error.tsx and not-found.tsx)
   components/        shared UI
   lib/api.ts         typed API client
-docs/                architecture, API, database, development log
+  tests/             Vitest unit tests
+  e2e/               Playwright responsive/flow tests
+docs/                architecture, API, database, deployment, development log
 ```
 
 ## Documentation
@@ -153,4 +180,5 @@ docs/                architecture, API, database, development log
 - Architecture: `docs/architecture.md`
 - API: `docs/api.md`
 - Database: `docs/database.md`
+- Deployment: `docs/deployment.md`
 - Development log: `docs/development-log.md`

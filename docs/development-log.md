@@ -314,3 +314,78 @@ Next recommended task: **Milestone 7 - Testing and MVP Release**.
 checks, error-handling review, and clean-environment setup/deployment
 instructions.
 
+## Milestone 7 - Testing and MVP Release (completed)
+
+### Status
+Current milestone: **7 - Testing and MVP Release** — Completed
+Next recommended task: **Milestone 8 - Google Calendar**.
+
+### Implemented
+- Frontend test tooling:
+  - `vitest`, `@vitejs/plugin-react`, `jsdom`, Testing Library, and Playwright.
+  - `frontend/vitest.config.mts` + `frontend/tests/setup.ts` (jsdom, `@` alias,
+    automatic cleanup, `localStorage` reset).
+  - `npm run test`, `npm run test:watch`, and `npm run test:e2e` scripts.
+- Frontend unit tests (`frontend/tests/`):
+  - API client: token storage, bearer header, query serialization, `ApiError`, 401
+    session clearing/redirect, and no session clearing on a failed login.
+  - `TaskCard`: rendering, due/duration formatting, completion callback, completed
+    and no-handler states.
+- Playwright end-to-end tests (`frontend/playwright.config.ts`,
+  `frontend/e2e/responsive.spec.ts`):
+  - Mobile (Pixel 5) and desktop (Chrome) projects.
+  - Registration, login, wrong-password rejection, logout, inbox capture → process →
+    complete, dashboard counts, and responsive navigation with no horizontal overflow.
+  - The config starts its own backend with `AI_PROVIDER=mock` and
+    `RATE_LIMIT_MAX_REQUESTS=1000`, and uses `next start`.
+- Backend validation/error tests (`backend/tests/test_errors.py`):
+  - Short password/invalid email, duplicate registration, wrong password.
+  - Missing/malformed tokens on protected routes.
+  - Task title length, duration minimum, category/priority/status enum validation on
+    create and update; unknown task/subtask 404s; malformed JSON 422.
+  - Empty/oversized inbox text and empty chat message; AI unavailable 503 with no
+    writes; provider failure 502 with no conversation persisted.
+  - Task/subtask schemas now use `Literal` types for category, priority, and status
+    instead of accepting arbitrary strings.
+- Error handling UI: `frontend/app/error.tsx` (retry + go to today, digest reference)
+  and `frontend/app/not-found.tsx`, both with reassuring copy.
+- Configuration/deployment readiness:
+  - CORS origins come from `FRONTEND_URL`; localhost origins are only added outside
+    `ENVIRONMENT=production`.
+  - Rate-limit max/window are configurable via
+    `RATE_LIMIT_MAX_REQUESTS` / `RATE_LIMIT_WINDOW_SECONDS`.
+  - New `docs/deployment.md`: production env vars, PostgreSQL setup/migrations,
+    backend/frontend processes, reverse proxy/HTTPS, security limitations, backups,
+    updates, and release verification.
+- README updated with the test commands, project layout, deployment link, and current
+  status.
+
+### Tested
+- `python -m pytest backend/tests -q` → **40 passed**.
+- `npm run test` in `frontend` → **12 passed** (2 files).
+- `npx playwright test` → **6 passed** (3 flows × mobile/desktop).
+- `npm run lint` passes (data-loading effects use a documented rule override for the
+  MVP).
+- `npm run build` completes; all routes plus the new error pages compile.
+
+### Known issues
+- Hosted AI providers still have not been exercised against a real API key in this
+  environment.
+- The bearer token lives in `localStorage`; the httpOnly auth cookie is scoped to
+  `/api/v1/auth`. Cookie-only auth + CSRF protection should be revisited before a
+  public multi-tenant launch (documented in `docs/deployment.md`).
+- Rate limiting is in-memory per backend process; use a shared limiter for
+  multi-instance deployments.
+- Password-reset email delivery is not implemented; reset tokens are operator-assisted
+  until an email provider is added.
+
+### Remaining for Milestone 7
+- None. The MVP meets the plan's mandatory test criteria (authentication, privacy/
+  isolation, task management, AI validation/failure handling, dashboard, and
+  responsive layout).
+
+### Next recommended development step
+**Milestone 8 - Google Calendar**: OAuth, calendar connection, reading events, free
+period discovery, and scheduling suggestions (event creation/sync later, with explicit
+approval). Google Calendar and notifications must remain optional for the MVP.
+

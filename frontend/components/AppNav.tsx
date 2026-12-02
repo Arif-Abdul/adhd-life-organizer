@@ -23,7 +23,7 @@ export default function AppNav() {
           <Link href="/dashboard" className="text-base font-semibold tracking-tight">
             ADHD Life Organizer
           </Link>
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav data-testid="desktop-nav" className="hidden items-center gap-1 md:flex">
             {links.map((l) => (
               <Link
                 key={l.href}
@@ -39,7 +39,7 @@ export default function AppNav() {
         </div>
       </header>
 
-      <nav className="fixed bottom-0 left-0 right-0 z-10 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-950">
+      <nav data-testid="mobile-nav" className="fixed bottom-0 left-0 right-0 z-10 border-t border-zinc-200 bg-white md:hidden dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex items-center justify-around py-2">
           {links.map((l) => (
             <Link

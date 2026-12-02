@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:3000"
     backend_url: str = "http://localhost:8000"
 
+    # In-memory rate limiting for auth, task writes, and AI endpoints.
+    rate_limit_max_requests: int = 10
+    rate_limit_window_seconds: int = 60
+
     # AI provider configuration. Empty AI_PROVIDER means AI features are disabled.
     ai_provider: str = ""
     ai_api_key: str = ""
