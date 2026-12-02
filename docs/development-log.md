@@ -83,3 +83,48 @@ proceed to **Milestone 3 — Main UI**.
 
 ### Next recommended development step
 Apply pending database migration and proceed to **Milestone 3 — Main UI**.
+
+## Milestone 3 — Main UI (completed)
+
+### Status
+Current milestone: **3 — Main UI** ✅ Completed
+Next recommended task: **Milestone 4 — Task Management**.
+
+### Implemented
+- Frontend API client (`frontend/lib/api.ts`) for auth endpoints with token helpers.
+- Shared navigation component (`frontend/components/AppNav.tsx`): desktop top nav +
+  mobile bottom nav.
+- Login screen (`frontend/app/login/page.tsx`): email/password, calls backend, stores
+  token, redirects to `/dashboard`.
+- Registration screen (`frontend/app/register/page.tsx`): email/password/display name,
+  creates account then logs in, redirects to `/dashboard`.
+- Today dashboard (`frontend/app/dashboard/page.tsx`): greeting, date, next-action card,
+  quick capture, today's tasks empty state.
+- Inbox (`frontend/app/inbox/page.tsx`): capture form + captured items list.
+- Tasks list (`frontend/app/tasks/page.tsx`) + task detail (`frontend/app/tasks/[id]/page.tsx`).
+- AI assistant screen (`frontend/app/ai/page.tsx`): chat shell with suggested prompts.
+- Settings screen (`frontend/app/settings/page.tsx`): profile info, AI status, logout.
+
+### Tested
+- Backend: FastAPI app starts via `uvicorn backend.app.main:app`; health check returns `200 OK`.
+- Frontend: `npm run build` completes successfully.
+- Database: PostgreSQL 18 (local via postgresql-binaries) started; `adhd` database
+  created; `alembic upgrade head` applied `0001_initial_users`; confirmed tables
+  `alembic_version` and `users` exist with expected columns.
+- Auth: `python -m pytest backend/tests` → **3 passed**.
+- Frontend (Milestone 3): `npm run build` completes successfully with all new routes
+  (`/login`, `/register`, `/dashboard`, `/inbox`, `/tasks`, `/tasks/[id]`, `/ai`,
+  `/settings`).
+
+### Known issues
+- Task capture/list/detail and AI chat endpoints not yet wired to backend (planned for
+  Milestones 4/6).
+- Settings user fetch uses a raw `fetch` to `${API_BASE_URL}/api/v1/auth/me` (works, but
+  could be refactored to use the shared me() helper.
+
+### Remaining for Milestone 3
+- Wire login/register screens fully (they use the shared API client ✓).
+
+### Next recommended development step
+**Milestone 4 — Task Management**: task CRUD endpoints, subtasks, inbox processing,
+task status transitions, dashboard data from real tasks.
