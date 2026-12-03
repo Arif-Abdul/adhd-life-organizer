@@ -389,3 +389,30 @@ Next recommended task: **Milestone 8 - Google Calendar**.
 period discovery, and scheduling suggestions (event creation/sync later, with explicit
 approval). Google Calendar and notifications must remain optional for the MVP.
 
+
+## Milestone 8 - Google Calendar (in progress)
+
+### Status
+Current milestone: **8 - Google Calendar** (started; backend scaffolding in progress)
+Next recommended task: finish the scheduling UI, then verify live Google OAuth.
+
+### Implemented
+- Backend: Google Calendar OAuth scaffolding (PKCE, token exchange/refresh/revoke, encrypted token storage, account email lookup), CalendarConnection model, migration  005_calendar_connections, calendar service (ead_events, ind_free_periods, suggest_times, token management), and calendar API routes (/api/v1/calendar/...).
+- Backend configuration: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, Google token/URL settings, calendar working-hours window.
+- Tests: ackend/tests/test_calendar.py (13 tests) covering token helpers, OAuth URL, refresh/revoke, free periods, suggestions, event reading, configuration, and callback.
+
+### Tested
+- python -m pytest backend/tests/test_calendar.py -q -> **13 passed.
+- python -m pytest backend/tests -q -> **53 passed** (full suite, including calendar).
+
+### Known issues
+- Live Google OAuth/callback/token sync not verified (requires real GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET credentials).
+- Calendar backend is scaffolding-grade (in-memory state, simple free-slot logic).
+
+### Remaining for Milestone 8
+- Finish scheduling UI (settings connect/disconnect, task detail suggestions).
+- Live Google credential verification and event creation/sync (later phase, with approval).
+
+### Next recommended development step
+**Milestone 8 continuation**: finish scheduling UI, run e2e for calendar flows, then
+**Milestone 9 - Notifications**.
