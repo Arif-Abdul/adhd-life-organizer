@@ -1,16 +1,152 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { getAIStatus, logout, me } from "@/lib/api";
+import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  disconnectCalendar,
+  getAIStatus,
+  listCalendarConnections,
+  logout,
+  me,
+  startGoogleOAuth,
+  type CalendarConnection,
+} from "@/lib/api";
 import { AIStatus, User } from "@/lib/api";
 import AppNav from "@/components/AppNav";
 
-export default function SettingsPage() {
+function GoogleLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
+  );
+}
+
+function statusStyles(status: string | null): { label: string; className: string } {
+  if (status === "connected") {
+    return { label: "Connected", className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" };
+  }
+  return { label: "Not connected", className: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" };
+}
+
+function GoogleCalendarSection({
+  connection,
+  loading,
+  onDisconnect,
+}: {
+  connection: CalendarConnection | null;
+  loading: boolean;
+  onDisconnect: (connectionId: number) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [disconnectingId, setDisconnectingId] = useState<number | null>(null);
+
+  if (loading) {
+    return (
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+        <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Google Calendar</h2>
+        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Checking your calendar connection…</p>
+      </section>
+    );
+  }
+
+  const status = statusStyles(connection?.connection_status ?? null);
+
+  return (
+    <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Google Calendar</h2>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            {connection
+              ? "Your calendar is connected. The planner can gently suggest quiet moments for your tasks."
+              : "Connect Google Calendar to see what’s already booked and get gentle scheduling suggestions."}
+          </p>
+        </div>
+        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
+          <span className={`h-2 w-2 rounded-full ${connection?.connection_status === "connected" ? "bg-emerald-500" : "bg-zinc-400"}`} />
+          {status.label}
+        </span>
+      </div>
+
+      <div className="mt-4 flex flex-col gap-3">
+        {connection?.connection_status === "connected" ? (
+          <>
+            {connection.account_email ? (
+              <p className="text-sm text-zinc-700 dark:text-zinc-300">
+                <span className="font-medium">Account:</span> {connection.account_email}
+              </p>
+            ) : null}
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              We only read your events. Tasks you schedule are suggestions — nothing is ever written to your calendar without your
+              explicit action.
+            </p>
+            <button
+              type="button"
+              disabled={disconnectingId !== null}
+              onClick={() => setConfirming((prev) => !prev)}
+              className={`h-11 w-full rounded-full border px-4 text-sm font-medium disabled:opacity-60 ${
+                confirming
+                  ? "border-red-300 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
+                  : "border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-200"
+              }`}
+            >
+              {disconnectingId !== null ? "Working…" : confirming ? "Tap again to confirm disconnect" : "Disconnect"}
+            </button>
+            {confirming ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirming(false);
+                  onDisconnect(connection.id);
+                }}
+                className="h-11 w-full rounded-full bg-red-600 px-4 text-sm font-medium text-white"
+              >
+                Yes, disconnect my calendar
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => startGoogleOAuth()}
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            <GoogleLogo className="h-5 w-5" />
+            Connect Google Calendar
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SettingsContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
   const [ai, setAi] = useState<AIStatus | null>(null);
+  const [connections, setConnections] = useState<CalendarConnection[]>([]);
+  const [calendarLoading, setCalendarLoading] = useState(true);
   const [loading, setLoading] = useState(true);
+
+  const calendarStatus = searchParams.get("calendar");
+  const calendarEmail = searchParams.get("email");
 
   useEffect(() => {
     let cancelled = false;
@@ -33,6 +169,34 @@ export default function SettingsPage() {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    async function loadCalendar() {
+      setCalendarLoading(true);
+      try {
+        const conns = await listCalendarConnections();
+        if (!cancelled) setConnections(conns);
+      } catch {
+        if (!cancelled) setConnections([]);
+      } finally {
+        if (!cancelled) setCalendarLoading(false);
+      }
+    }
+    void loadCalendar();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function onDisconnect(connectionId: number) {
+    try {
+      await disconnectCalendar(connectionId);
+      setConnections((prev) => prev.filter((c) => c.id !== connectionId));
+    } catch {
+      // keep the connection visible; user can retry
+    }
+  }
+
   async function onLogout() {
     try {
       await logout();
@@ -40,6 +204,8 @@ export default function SettingsPage() {
       router.push("/login");
     }
   }
+
+  const connection = connections[0] ?? null;
 
   return (
     <div className="pb-24 md:pb-8">
@@ -51,6 +217,27 @@ export default function SettingsPage() {
       </header>
 
       <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
+        {calendarStatus === "error" ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          >
+            <p className="font-medium">We couldn&apos;t connect to Google Calendar.</p>
+            <p className="mt-1 text-amber-700 dark:text-amber-300">
+              No worries — you can try again whenever you&apos;re ready. Task planning works fine without it.
+            </p>
+          </div>
+        ) : null}
+        {calendarStatus === "connected" ? (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+          >
+            <p className="font-medium">Google Calendar connected.</p>
+            {calendarEmail ? <p className="mt-1 text-emerald-700 dark:text-emerald-300">Account: {calendarEmail}</p> : null}
+          </div>
+        ) : null}
+
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Profile</h2>
           {loading ? (
@@ -63,6 +250,8 @@ export default function SettingsPage() {
             </div>
           )}
         </section>
+
+        <GoogleCalendarSection connection={connection} loading={calendarLoading} onDisconnect={onDisconnect} />
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">AI configuration</h2>
@@ -108,5 +297,13 @@ export default function SettingsPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <Suspense fallback={<div className="p-4 text-sm text-zinc-500 dark:text-zinc-400">Loading…</div>}>
+      <SettingsContent />
+    </Suspense>
   );
 }

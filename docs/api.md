@@ -86,6 +86,27 @@ Response:
 Errors: `503` when AI is unavailable, `502` when the provider returns unusable output,
 `422` for empty/oversized text (max 4000 characters).
 
+## Calendar
+
+Optional Google Calendar integration. When `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+are set, users can connect their calendar; when they are empty, the app keeps working
+without it.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/calendar/google/login` | Redirect to Google's OAuth consent screen (PKCE). |
+| GET | `/calendar/google/callback` | Exchange the authorization code and redirect back to the frontend settings page. |
+| GET | `/calendar/connections` | List the current user's calendar connections. |
+| GET | `/calendar/connections/{id}` | Read one connection. |
+| DELETE | `/calendar/connections/{id}` | Revoke tokens and delete the connection. |
+| POST | `/calendar/connections/{id}/revoke` | Revoke tokens only. |
+| GET | `/calendar/events` | Upcoming events (`start_date`, optional `end_date`). |
+| POST | `/calendar/free-periods` | Free slots for `{ date, duration_minutes }`. |
+| POST | `/calendar/suggest` | Scheduling suggestions for `{ event_title, estimated_duration_minutes }`. |
+
+All calendar endpoints require authentication. Connections are stored per user and only
+the owning user can read or change them.
+
 ## Assistant
 
 All assistant routes require authentication and only see the current user's tasks.

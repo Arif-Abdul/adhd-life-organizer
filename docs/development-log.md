@@ -388,31 +388,56 @@ Next recommended task: **Milestone 8 - Google Calendar**.
 **Milestone 8 - Google Calendar**: OAuth, calendar connection, reading events, free
 period discovery, and scheduling suggestions (event creation/sync later, with explicit
 approval). Google Calendar and notifications must remain optional for the MVP.
-
-
 ## Milestone 8 - Google Calendar (in progress)
 
 ### Status
-Current milestone: **8 - Google Calendar** (started; backend scaffolding in progress)
-Next recommended task: finish the scheduling UI, then verify live Google OAuth.
+Current milestone: **8 - Google Calendar** (in progress: backend wiring + scheduling UI)
+Next recommended task: verify live Google OAuth with real credentials, then event creation/sync.
 
 ### Implemented
-- Backend: Google Calendar OAuth scaffolding (PKCE, token exchange/refresh/revoke, encrypted token storage, account email lookup), CalendarConnection model, migration  005_calendar_connections, calendar service (ead_events, ind_free_periods, suggest_times, token management), and calendar API routes (/api/v1/calendar/...).
-- Backend configuration: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI, Google token/URL settings, calendar working-hours window.
-- Tests: ackend/tests/test_calendar.py (13 tests) covering token helpers, OAuth URL, refresh/revoke, free periods, suggestions, event reading, configuration, and callback.
+- Backend:
+  - `CalendarConnection` model (`backend/app/models/calendar_connection.py`) and
+    migration `0005_calendar_connections` (encrypted tokens, refresh token, expiry,
+    granted scope, status, user/provider uniqueness).
+  - Calendar service (`backend/app/services/calendar/service.py`):
+    - PKCE OAuth authorization URL generation, token exchange, refresh, revoke,
+      account email lookup.
+    - `read_events`, `find_free_periods`, and `suggest_times` with mocked Google API
+      calls in tests.
+  - Calendar routes (`backend/app/api/routes/calendar.py`):
+    - `GET /api/v1/calendar/google/login` (redirect), `GET /api/v1/calendar/google/callback`
+      (code exchange, connection upsert, redirect to frontend settings).
+    - `GET/DELETE /api/v1/calendar/connections[/{id}]`,
+      `POST /api/v1/calendar/connections/{id}/revoke`.
+    - `GET /api/v1/calendar/events`, `POST /api/v1/calendar/free-periods`,
+      `POST /api/v1/calendar/suggest` (all user-scoped; 403 when not connected).
+  - Token storage helpers (`backend/app/core/calendar_helpers.py`, `backend/app/core/crypto.py`)
+    and user-scoped default connection lookup (`backend/app/core/db_helpers.py`).
+- Frontend:
+  - Settings: Google Calendar connection card (connect via Google OAuth redirect, status,
+    account email, two-step disconnect), callback status banners, AI/profile/account sections.
+  - Task detail: "Scheduling" card with "Find a good time" suggestions, per-suggestion
+    "Schedule", clear schedule, and manual datetime-local scheduling fallback.
+  - Typed calendar client functions in `frontend/lib/api.ts` and time helpers in
+    `frontend/lib/time.ts`; unit tests for the calendar API client (`frontend/tests/calendarApi.test.ts`).
+- Configuration: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`,
+  Google token/URL settings, `CALENDAR_DAY_START_HOUR`/`CALENDAR_DAY_END_HOUR`.
 
 ### Tested
-- python -m pytest backend/tests/test_calendar.py -q -> **13 passed.
-- python -m pytest backend/tests -q -> **53 passed** (full suite, including calendar).
+- `python -m pytest backend/tests/test_calendar.py -q` -> **13 passed**.
+- `python -m pytest backend/tests -q` -> **53 passed** (full suite, including calendar).
+- `npx vitest run` in `frontend` -> **16 passed** (TaskCard, API client, calendar API client).
+- `npm run lint` and `npm run build` pass in `frontend`.
 
 ### Known issues
-- Live Google OAuth/callback/token sync not verified (requires real GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET credentials).
-- Calendar backend is scaffolding-grade (in-memory state, simple free-slot logic).
+- Live Google OAuth/callback/token sync not verified (requires real `GOOGLE_CLIENT_ID` /
+  `GOOGLE_CLIENT_SECRET` credentials).
+- Calendar backend is scaffolding-grade: single default connection per user, simple
+  hourly free-slot logic.
 
 ### Remaining for Milestone 8
-- Finish scheduling UI (settings connect/disconnect, task detail suggestions).
 - Live Google credential verification and event creation/sync (later phase, with approval).
+- Two-way calendar synchronization and multi-connection support.
 
 ### Next recommended development step
-**Milestone 8 continuation**: finish scheduling UI, run e2e for calendar flows, then
 **Milestone 9 - Notifications**.

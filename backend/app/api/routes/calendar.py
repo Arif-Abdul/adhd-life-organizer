@@ -1,251 +1,186 @@
 """Google Calendar OAuth and API routes."""
 
 from datetime import datetime, timedelta, timezone
+from secrets import token_urlsafe
+from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.app.api.deps import get_current_user
+from backend.app.api.deps import get_current_user, get_db
 from backend.app.core.calendar_helpers import wrap_json_payload
 from backend.app.core.config import settings
-from backend.app.core.security import decode_access_token
-from backend.app.db.session import SessionLocal
+from backend.app.core.db_helpers import get_default_calendar_connection
+from backend.app.core.rate_limit import limiter, limiter_key
 from backend.app.models.calendar_connection import CalendarConnection
-from backend.app.schemas.calendar import (
-    FreePeriodRequest,
-    FreePeriodResponse,
-    GoogleLoginRequest,
-    SchedulingSuggestionResponse,
-    SuggestRequest,
-)
-
-# Import service functions at module level for cleaner route code.
-# These are intentionally not imported as `as _xxx` aliases to keep the API surface clear.
-from backend.app.services.calendar.service import (  # noqa: E402
+from backend.app.models.user import User
+from backend.app.schemas.calendar import FreePeriodRequest, SuggestRequest
+from backend.app.services.calendar.service import (
     CalendarServiceError,
-    get_account_email as _get_account_email,
     find_free_periods as _find_free_periods,
-    refresh_access_token as _refresh_tokens,
+    get_account_email as _get_account_email,
+    get_google_oauth_url,
+    handle_google_callback,
     read_events as _read_events,
+    refresh_access_token as _refresh_tokens,
     revoke_tokens as _revoke_tokens,
     suggest_times as _suggest_times,
 )
 
-
-router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"])
-
-_SESSION: Session | None = None
+router = APIRouter(prefix="/calendar", tags=["calendar"])
 
 
 # ── OAuth flow ───────────────────────────────────────────────────────
 
 @router.get("/google/login")
-async def google_login() -> Response:
-    """Redirect to Google OAuth consent screen."""
-    _check_calendar_configured()
-    state = __import__("secrets").token_urlsafe(32)
-    url = _build_oauth_url(state)
-    return Response(status_code=status.HTTP_307_TEMPORARY_REDIRECT, url=url)
+async def google_login(request: Request, user: User = Depends(get_current_user)) -> RedirectResponse:
+    """Redirect the user to Google's OAuth consent screen."""
+    limiter.check(limiter_key(request))
+    if not settings.google_client_id or not settings.google_client_secret:
+        return RedirectResponse(url=_frontend_callback_url("error", "google_not_configured"), status_code=status.HTTP_302_FOUND)
+    state = token_urlsafe(32)
+    url = get_google_oauth_url(state)
+    return RedirectResponse(url=url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 
 @router.get("/google/callback")
-async def google_callback(request: Request):
-    """Handle the OAuth callback from Google."""
+async def google_callback(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RedirectResponse:
+    """Exchange the Google authorization code for tokens and redirect back to the frontend."""
+    limiter.check(limiter_key(request))
     _check_calendar_configured()
 
     state = request.query_params.get("state", "")
     code = request.query_params.get("code")
 
     if not code:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing authorization code")
-
-    # Verify the user is authenticated (cookie token)
-    bearer = None
-    auth_header = request.headers.get("Authorization")
-    cookie_token = request.cookies.get("access_token")
-    if auth_header and auth_header.startswith("Bearer "):
-        bearer = auth_header[len("Bearer "):].strip()
-    elif cookie_token:
-        bearer = cookie_token
-
-    if not bearer:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+        return RedirectResponse(url=_frontend_callback_url("error", "missing_code"), status_code=status.HTTP_302_FOUND)
 
     try:
-        user_id_str = decode_access_token(bearer)  # type: ignore[attr-defined]
-    except Exception:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")
-    try:
-        user_id = int(user_id_str)
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid authentication token")
+        refresh_token, account_email = handle_google_callback(state, code)
+    except CalendarServiceError as exc:
+        return RedirectResponse(url=_frontend_callback_url("error", str(exc)), status_code=status.HTTP_302_FOUND)
 
-    # Exchange code for tokens
-    refresh_token, account_email = _exchange_oauth_code(state, code)  # type: ignore[assignment]
-
-    db = SessionLocal()
-    try:
-        existing = db.execute(
+    existing = (
+        db.execute(
             select(CalendarConnection).where(
-                CalendarConnection.user_id == user_id,
+                CalendarConnection.user_id == user.id,
                 CalendarConnection.provider == "google",
             )
         ).scalar_one_or_none()
-
-        if existing is not None and existing.connection_status == "connected":
-            _refresh_tokens(existing)  # type: ignore[arg-type]
-            return Response(
-                content=_json_response({"detail": "Calendar reconnected successfully", "account_email": account_email}),
-                media_type="application/json",
-            )
-
-        # Create new connection
-        conn = CalendarConnection(
-            user_id=user_id,
-            provider="google",
-            calendar_id="primary",
-            encrypted_access_token=wrap_json_payload({
-                "access_token": refresh_token,
-                "token_expiry": datetime.now(timezone.utc) + timedelta(hours=1),
-                "account_email": account_email,
-                "scope": settings.google_calendar_scope,
-            }),
-            encrypted_refresh_token=wrap_json_payload({
-                "refresh_token": refresh_token,
-                "token_expiry": datetime.now(timezone.utc) + timedelta(hours=1),
-                "account_email": account_email,
-            }),
-            connection_status="connected",
-        )
-
-        db.add(conn)
-        db.commit()
-    finally:
-        db.close()
-
-    return Response(
-        content=_json_response({"detail": "Calendar connected successfully", "account_email": account_email}),
-        status_code=201,
-        media_type="application/json",
     )
+
+    if existing is not None and existing.connection_status == "connected":
+        _refresh_tokens(existing)
+    else:
+        db.add(
+            CalendarConnection(
+                user_id=user.id,
+                provider="google",
+                calendar_id="primary",
+                encrypted_access_token=wrap_json_payload({
+                    "access_token": refresh_token,
+                    "token_expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+                    "account_email": account_email,
+                    "scope": settings.google_calendar_scope,
+                }),
+                encrypted_refresh_token=wrap_json_payload({
+                    "refresh_token": refresh_token,
+                    "token_expiry": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+                    "account_email": account_email,
+                }),
+                connection_status="connected",
+            )
+        )
+    db.commit()
+
+    return RedirectResponse(url=_frontend_callback_url("connected", account_email or ""), status_code=status.HTTP_302_FOUND)
 
 
 # ── Connection management ────────────────────────────────────────────
 
 @router.get("/connections")
-async def list_connections(user: Annotated["User", Depends(get_current_user)]):  # type: ignore[name-defined]
+async def list_connections(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
     """List all calendar connections for the current user."""
-    db = SessionLocal()
-    try:
-        conns = db.execute(
-            select(CalendarConnection).where(
+    conns = (
+        db.execute(
+            select(CalendarConnection)
+            .where(
                 CalendarConnection.user_id == user.id,
                 CalendarConnection.provider == "google",
             )
-        ).scalars().all()
+            .order_by(CalendarConnection.id.desc())
+        )
+        .scalars()
+        .all()
+    )
 
-        result = [
-            {
-                "id": c.id,
-                "provider": c.provider,
-                "calendar_id": c.calendar_id,
-                "account_email": _get_account_email(c),  # type: ignore[arg-type]
-                "connection_status": c.connection_status,
-                "created_at": c.created_at,
-            }
-            for c in conns
-        ]
-
-        return result
-    finally:
-        db.close()
+    return [
+        {
+            "id": c.id,
+            "provider": c.provider,
+            "calendar_id": c.calendar_id,
+            "account_email": _get_account_email(c),
+            "connection_status": c.connection_status,
+            "created_at": c.created_at,
+        }
+        for c in conns
+    ]
 
 
 @router.get("/connections/{connection_id}")
 async def get_connection(
     connection_id: int,
-    user: Annotated["User", Depends(get_current_user)],  # type: ignore[name-defined]
-):
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     """Get details for a specific calendar connection."""
-    db = SessionLocal()
-    try:
-        conn = db.execute(
-            select(CalendarConnection).where(
-                CalendarConnection.id == connection_id,
-                CalendarConnection.user_id == user.id,
-                CalendarConnection.provider == "google",
-            )
-        ).scalar_one_or_none()
+    conn = _get_connection_or_404(db, connection_id, user.id)
 
-        if conn is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calendar connection not found")
-
-        email = _get_account_email(conn)  # type: ignore[arg-type]
-        return {
-            "id": conn.id,
-            "provider": conn.provider,
-            "calendar_id": conn.calendar_id,
-            "account_email": email,
-            "connection_status": conn.connection_status,
-            "created_at": conn.created_at,
-        }
-    finally:
-        db.close()
+    return {
+        "id": conn.id,
+        "provider": conn.provider,
+        "calendar_id": conn.calendar_id,
+        "account_email": _get_account_email(conn),
+        "connection_status": conn.connection_status,
+        "created_at": conn.created_at,
+    }
 
 
 @router.delete("/connections/{connection_id}")
 async def delete_connection(
     connection_id: int,
-    user: Annotated["User", Depends(get_current_user)],  # type: ignore[name-defined]
-):
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     """Revoke tokens and remove a calendar connection."""
-    db = SessionLocal()
-    try:
-        conn = db.execute(
-            select(CalendarConnection).where(
-                CalendarConnection.id == connection_id,
-                CalendarConnection.user_id == user.id,
-                CalendarConnection.provider == "google",
-            )
-        ).scalar_one_or_none()
+    conn = _get_connection_or_404(db, connection_id, user.id)
 
-        if conn is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calendar connection not found")
+    _revoke_tokens(conn)
+    db.delete(conn)
+    db.commit()
 
-        _revoke_tokens(conn)  # type: ignore[arg-type]
-        db.delete(conn)
-        db.commit()
-    finally:
-        db.close()
-
-    return {"detail": f"Calendar '{conn.calendar_id}' disconnected"}  # type: ignore[name-defined]
+    return {"detail": f"Calendar '{conn.calendar_id}' disconnected"}
 
 
 @router.post("/connections/{connection_id}/revoke")
 async def revoke_connection(
     connection_id: int,
-    user: Annotated["User", Depends(get_current_user)],  # type: ignore[name-defined]
-):
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     """Revoke tokens for a calendar connection without deleting it."""
-    db = SessionLocal()
-    try:
-        conn = db.execute(
-            select(CalendarConnection).where(
-                CalendarConnection.id == connection_id,
-                CalendarConnection.user_id == user.id,
-                CalendarConnection.provider == "google",
-            )
-        ).scalar_one_or_none()
+    conn = _get_connection_or_404(db, connection_id, user.id)
 
-        if conn is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calendar connection not found")
+    _revoke_tokens(conn)
 
-        _revoke_tokens(conn)  # type: ignore[arg-type]
-    finally:
-        db.close()
-
-    return {"detail": f"Tokens revoked for calendar '{conn.calendar_id}'"}  # type: ignore[name-defined]
+    return {"detail": f"Tokens revoked for calendar '{conn.calendar_id}'"}
 
 
 # ── Read events ───────────────────────────────────────────────────────
@@ -254,9 +189,11 @@ async def revoke_connection(
 async def list_events(
     start_date: Annotated[str, Query(description="Start date in YYYY-MM-DD format")],
     end_date: Annotated[str | None, Query(description="End date in YYYY-MM-DD (default: +1 day)")] = None,
-):
-    """Read upcoming events from connected calendars."""
-    conn = _get_default_connection()
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Read upcoming events from the user's connected calendar."""
+    conn = _get_default_connection(db, user.id)
     if conn is None or conn.connection_status != "connected":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -265,11 +202,11 @@ async def list_events(
 
     try:
         start = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-        end_dt = (datetime.strptime(end_date or start_date, "%Y-%m-%d") + timedelta(days=1)).replace(tzinfo=timezone.utc) if end_date else start + timedelta(days=1)
+        end = (datetime.strptime(end_date, "%Y-%m-%d") + timedelta(days=1)).replace(tzinfo=timezone.utc) if end_date else start + timedelta(days=1)
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid date format. Use YYYY-MM-DD.")
 
-    raw_events = _read_events(conn, start, end_dt)  # type: ignore[arg-type]
+    raw_events = _read_events(conn, start, end)
 
     return {
         "events": [
@@ -277,9 +214,10 @@ async def list_events(
                 "id": e["id"],
                 "summary": e.get("summary", ""),
                 "description": e.get("description"),
-                "start_time": __parse_datetime(e.get("start", {}).get("dateTime")),
-                "end_time": __parse_datetime(e.get("end", {}).get("dateTime")),
+                "start_time": _parse_datetime(e.get("start", {}).get("dateTime")),
+                "end_time": _parse_datetime(e.get("end", {}).get("dateTime")),
                 "location": e.get("location"),
+                "html_link": e.get("htmlLink"),
             }
             for e in raw_events
         ],
@@ -289,9 +227,9 @@ async def list_events(
 # ── Find free periods ────────────────────────────────────────────────
 
 @router.post("/free-periods")
-async def find_free_periods(payload: FreePeriodRequest):
+async def find_free_periods(payload: FreePeriodRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
     """Find available time slots on a given day."""
-    conn = _get_default_connection()
+    conn = _get_default_connection(db, user.id)
     if conn is None or conn.connection_status != "connected":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -303,7 +241,8 @@ async def find_free_periods(payload: FreePeriodRequest):
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid date format: {payload.date}. Expected YYYY-MM-DD.")
 
-    slots = _find_free_periods(conn, payload.date, payload.duration_minutes)  # type: ignore[assignment]
+    slots = _find_free_periods(conn, payload.date, payload.duration_minutes)
+
     return [
         {"id": s["id"], "start_time": s["start_time"], "end_time": s["end_time"]}
         for s in slots
@@ -313,9 +252,9 @@ async def find_free_periods(payload: FreePeriodRequest):
 # ── Scheduling suggestions ───────────────────────────────────────────
 
 @router.post("/suggest")
-async def suggest_times(payload: SuggestRequest):
-    """Get suggested time slots for a new task/event."""
-    conn = _get_default_connection()
+async def suggest_times(payload: SuggestRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[dict]:
+    """Get suggested time slots for a new task or event."""
+    conn = _get_default_connection(db, user.id)
     if conn is None or conn.connection_status != "connected":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -323,13 +262,13 @@ async def suggest_times(payload: SuggestRequest):
         )
 
     try:
-        suggestions = _suggest_times(conn, payload.event_title, payload.estimated_duration_minutes)  # type: ignore[assignment]
+        suggestions = _suggest_times(conn, payload.event_title, payload.estimated_duration_minutes)
     except CalendarServiceError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
     return [
         {
-            "id": s["suggested_start"].isoformat(),
+            "id": str(s["suggested_start"]),
             "event_title": payload.event_title,
             "suggested_start_time": s["suggested_start"],
             "suggested_end_time": s["suggested_end"],
@@ -340,59 +279,42 @@ async def suggest_times(payload: SuggestRequest):
 
 # ── Internal helpers ─────────────────────────────────────────────────
 
-def _check_calendar_configured():
+def _check_calendar_configured() -> None:
     if not settings.google_client_id or not settings.google_client_secret:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Google Calendar is not configured.")
 
 
-def _build_oauth_url(state: str) -> str:
-    """Build Google OAuth authorization URL with PKCE."""
-    code_verifier = __import__("secrets").token_urlsafe(48)[:128]
-    import base64 as _b64, hashlib as _hmod
-
-    code_challenge = _b64.urlsafe_b64encode(_hmod.sha256(code_verifier.encode()).digest()).rstrip(b"=").decode()
-
-    params = {
-        "client_id": settings.google_client_id,
-        "response_type": "code",
-        "scope": settings.google_calendar_scope,
-        "redirect_uri": settings.google_redirect_uri,
-        "state": state,
-        "access_type": "offline",
-        "prompt": "consent",
-        "code_challenge": code_challenge,
-        "code_challenge_method": "S256",
-    }
-
-    items = []
-    for k, v in params.items():
-        import requests as _rq
-        items.append(f"{k}={_rq.utils.quote(str(v), safe='')}")
-    return f"{settings.google_auth_url}?{'&'.join(items)}"
+def _frontend_callback_url(kind: str, account_email: str = "") -> str:
+    params = {"calendar": kind}
+    if account_email:
+        params["email"] = account_email
+    query = "&".join(f"{key}={quote(str(value), safe='')}" for key, value in params.items())
+    return f"{settings.frontend_url}/settings?{query}"
 
 
-def __parse_datetime(value: str | None) -> datetime | None:
+def _get_connection_or_404(db: Session, connection_id: int, user_id: int) -> CalendarConnection:
+    conn = (
+        db.execute(
+            select(CalendarConnection).where(
+                CalendarConnection.id == connection_id,
+                CalendarConnection.user_id == user_id,
+                CalendarConnection.provider == "google",
+            )
+        ).scalar_one_or_none()
+    )
+    if conn is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Calendar connection not found")
+    return conn
+
+
+def _get_default_connection(db: Session, user_id: int):
+    return get_default_calendar_connection(db, user_id)
+
+
+def _parse_datetime(value):
     if not value:
         return None
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (ValueError, TypeError):
         return None
-
-
-def _get_default_connection():  # type: ignore[type-arg]
-    db = SessionLocal()
-    try:
-        conns = db.execute(
-            select(CalendarConnection).where(
-                CalendarConnection.provider == "google",
-                CalendarConnection.connection_status == "connected",
-            )
-        ).scalars().all()
-        return conns[0] if conns else None
-    finally:
-        db.close()
-
-
-def _json_response(obj: dict) -> bytes:  # type: ignore[type-arg]
-    return _jmod.dumps(obj, default=str).encode()

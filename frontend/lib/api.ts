@@ -58,6 +58,8 @@ export interface TaskInput {
   due_at?: string | null;
   estimated_duration_minutes?: number | null;
   source_text?: string | null;
+  scheduled_start?: string | null;
+  scheduled_end?: string | null;
 }
 
 export interface AISubtaskSuggestion {
@@ -135,6 +137,74 @@ export interface DailyPlan {
   today_tasks: Task[];
   upcoming_deadlines: Task[];
   note: string;
+}
+
+export interface CalendarConnection {
+  id: number;
+  provider: string;
+  calendar_id: string;
+  account_email: string | null;
+  connection_status: string;
+  created_at: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  summary: string;
+  description: string | null;
+  start_time: string;
+  end_time: string;
+  location: string | null;
+  html_link: string | null;
+}
+
+export interface FreePeriod {
+  id: string;
+  start_time: string;
+  end_time: string;
+}
+
+export interface SchedulingSuggestion {
+  id: string;
+  event_title: string;
+  suggested_start_time: string;
+  suggested_end_time: string;
+}
+
+export async function listCalendarConnections(): Promise<CalendarConnection[]> {
+  return request<CalendarConnection[]>("/calendar/connections");
+}
+
+export function startGoogleOAuth(): void {
+  if (typeof window === "undefined") return;
+  // External backend URL — not a relative Next.js destination.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.href = `${API_BASE_URL}/api/v1/calendar/google/login`;
+}
+
+export async function disconnectCalendar(connectionId: number): Promise<void> {
+  await request(`/calendar/connections/${connectionId}`, { method: "DELETE" });
+}
+
+export async function revokeCalendar(connectionId: number): Promise<void> {
+  await request(`/calendar/connections/${connectionId}/revoke`, { method: "POST" });
+}
+
+export async function getCalendarEvents(startDate: string, endDate?: string): Promise<CalendarEvent[]> {
+  const params = new URLSearchParams({ start_date: startDate });
+  if (endDate) params.set("end_date", endDate);
+  const data = await request<{ events: CalendarEvent[] }>(`/calendar/events?${params.toString()}`);
+  return data.events;
+}
+
+export async function getFreePeriods(date: string, durationMinutes = 30): Promise<FreePeriod[]> {
+  const data = await request<FreePeriod[]>("/calendar/free-periods", { method: "POST", body: JSON.stringify({ date, duration_minutes: durationMinutes }) });
+  return data;
+}
+
+export async function suggestTimes(eventTitle: string, estimatedDurationMinutes = 30): Promise<SchedulingSuggestion[]> {
+  const data = await request<SchedulingSuggestion[]>("/calendar/suggest", { method: "POST", body: JSON.stringify({ event_title: eventTitle, estimated_duration_minutes: estimatedDurationMinutes }) });
+  return data;
 }
 
 export const CATEGORIES = ["Work", "Personal", "Education", "Health", "Household", "Financial", "Other"] as const;

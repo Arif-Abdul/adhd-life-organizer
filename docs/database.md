@@ -92,6 +92,25 @@ python -m alembic -c backend/alembic.ini current
 | created_at | timestamptz | |
 | applied_at | timestamptz | nullable |
 
+### `calendar_connections`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | integer | primary key |
+| user_id | integer | FK → `users.id`, cascade delete, indexed |
+| provider | varchar(32) | default `google` |
+| calendar_id | varchar(255) | default `primary` |
+| account_email | varchar(320) | nullable |
+| encrypted_access_token | text | encrypted OAuth access token |
+| encrypted_refresh_token | text | nullable encrypted refresh token |
+| token_expiry | timestamptz | nullable |
+| granted_scope | text | nullable |
+| connection_status | varchar(32) | default `connected` |
+| created_at / updated_at | timestamptz | |
+
+A user may hold one `google` connection (`uq_calendar_connections_user_provider`), and all
+reads/writes are scoped by `user_id`.
+
 ## Migrations
 
 | Revision | Description |
@@ -100,6 +119,7 @@ python -m alembic -c backend/alembic.ini current
 | 0002 | Password reset tokens |
 | 0003 | Tasks and subtasks |
 | 0004 | Conversations and messages |
+| 0005 | Calendar connections |
 
 ## Isolation
 

@@ -15,11 +15,14 @@ import {
   deleteTask,
   getTask,
   listSubtasks,
+  suggestTimes,
   updateSubtask,
   updateTask,
+  type SchedulingSuggestion,
   type Subtask,
   type Task,
 } from "@/lib/api";
+import { formatDateTime, formatTime, toDateTimeLocalValue } from "@/lib/time";
 
 function toDateInput(value: string | null): string {
   if (!value) return "";
@@ -46,6 +49,11 @@ function TaskDetailContent({ id }: { id: string }) {
   const [status, setStatus] = useState("To do");
   const [due, setDue] = useState("");
   const [duration, setDuration] = useState("");
+  const [suggestions, setSuggestions] = useState<SchedulingSuggestion[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [manualStart, setManualStart] = useState("");
+  const [manualEnd, setManualEnd] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,6 +69,10 @@ function TaskDetailContent({ id }: { id: string }) {
       setStatus(t.status);
       setDue(toDateInput(t.due_at));
       setDuration(t.estimated_duration_minutes ? String(t.estimated_duration_minutes) : "");
+      setSuggestions([]);
+      setScheduleError(null);
+      setManualStart(toDateTimeLocalValue(t.scheduled_start));
+      setManualEnd(toDateTimeLocalValue(t.scheduled_end));
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         setError(err instanceof Error ? err.message : "Could not load task");
@@ -108,6 +120,71 @@ function TaskDetailContent({ id }: { id: string }) {
       setStatus(updated.status);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not complete task");
+    }
+  }
+
+  async function onFindTime() {
+    if (!task) return;
+    setSuggesting(true);
+    setScheduleError(null);
+    setSuggestions([]);
+    try {
+      const result = await suggestTimes(task.title, task.estimated_duration_minutes ?? 30);
+      setSuggestions(result);
+    } catch (err) {
+      setSuggestions([]);
+      setScheduleError(err instanceof Error ? err.message : "Could not check your calendar for free time");
+    } finally {
+      setSuggesting(false);
+    }
+  }
+
+  async function onSchedule(suggestion: SchedulingSuggestion) {
+    if (!task) return;
+    try {
+      const updated = await updateTask(task.id, {
+        scheduled_start: new Date(suggestion.suggested_start_time).toISOString(),
+        scheduled_end: new Date(suggestion.suggested_end_time).toISOString(),
+      });
+      setTask(updated);
+      setSuggestions([]);
+      setScheduleError(null);
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not schedule this task");
+    }
+  }
+
+  async function onClearSchedule() {
+    if (!task) return;
+    try {
+      const updated = await updateTask(task.id, { scheduled_start: null, scheduled_end: null });
+      setTask(updated);
+      setSuggestions([]);
+      setScheduleError(null);
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not clear the schedule");
+    }
+  }
+
+  async function onScheduleManually() {
+    if (!task) return;
+    if (!manualStart || !manualEnd) {
+      setScheduleError("Pick both a start and an end time to schedule this task.");
+      return;
+    }
+    const start = new Date(manualStart);
+    const end = new Date(manualEnd);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end.getTime() <= start.getTime()) {
+      setScheduleError("The end time should be after the start time.");
+      return;
+    }
+    try {
+      const updated = await updateTask(task.id, { scheduled_start: start.toISOString(), scheduled_end: end.toISOString() });
+      setTask(updated);
+      setSuggestions([]);
+      setScheduleError(null);
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not schedule this task");
     }
   }
 
@@ -314,6 +391,103 @@ function TaskDetailContent({ id }: { id: string }) {
             {saved ? <span className="text-sm text-emerald-600 dark:text-emerald-400">Saved</span> : null}
           </div>
         </form>
+
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Scheduling</h2>
+          {task.scheduled_start && task.scheduled_end ? (
+            <div className="mt-3 rounded-xl bg-zinc-50 p-4 dark:bg-zinc-900">
+              <p className="text-sm font-medium">
+                Scheduled: {formatDateTime(task.scheduled_start)} – {formatDateTime(task.scheduled_end)}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void onFindTime()}
+                  disabled={suggesting}
+                  className="h-10 rounded-full border border-zinc-300 px-4 text-sm font-medium disabled:opacity-60 dark:border-zinc-700"
+                >
+                  {suggesting ? "Checking…" : "Find a new time"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onClearSchedule()}
+                  className="h-10 rounded-full border border-zinc-300 px-4 text-sm font-medium dark:border-zinc-700"
+                >
+                  Clear schedule
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">When would a calm moment be?</p>
+              <button
+                type="button"
+                onClick={() => void onFindTime()}
+                disabled={suggesting}
+                className="mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {suggesting ? "Looking for a quiet moment…" : "Find a good time"}
+              </button>
+              {suggesting ? <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Checking your calendar…</p> : null}
+              {scheduleError ? <p className="mt-2 text-sm text-red-600 dark:text-red-400">{scheduleError}</p> : null}
+              {suggestions.length > 0 ? (
+                <ul className="mt-3 flex flex-col gap-2">
+                  {suggestions.map((s) => (
+                    <li key={s.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                      <div>
+                        <p className="text-sm font-medium">
+                          {formatTime(s.suggested_start_time)} – {formatTime(s.suggested_end_time)}
+                        </p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400">{task.estimated_duration_minutes ?? 30} min</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void onSchedule(s)}
+                        className="h-10 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                      >
+                        Schedule
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {suggestions.length === 0 && !suggesting && !scheduleError ? (
+                <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">No clear slot found. You can pick a time yourself below.</p>
+              ) : null}
+              <div className="mt-4 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Or pick a time yourself</p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    Start
+                    <input
+                      type="datetime-local"
+                      value={manualStart}
+                      onChange={(e) => setManualStart(e.target.value)}
+                      className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                    End
+                    <input
+                      type="datetime-local"
+                      value={manualEnd}
+                      onChange={(e) => setManualEnd(e.target.value)}
+                      className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                    />
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onScheduleManually()}
+                  disabled={!manualStart || !manualEnd}
+                  className="mt-2 inline-flex h-10 items-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  Schedule this time
+                </button>
+              </div>
+            </>
+          )}
+        </section>
 
         <SubtaskSection
           subtasks={subtasks}

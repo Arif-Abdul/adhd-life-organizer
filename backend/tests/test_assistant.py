@@ -17,6 +17,7 @@ client = TestClient(app)
 def mock_ai(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "mock")
     monkeypatch.setattr(settings, "environment", "development")
+    client.cookies.clear()
     monkeypatch.setattr(settings, "ai_api_key", "")
     monkeypatch.setattr(settings, "ai_model", "")
     monkeypatch.setattr(settings, "ai_base_url", "")

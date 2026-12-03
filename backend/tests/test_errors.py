@@ -52,6 +52,7 @@ def auth(token: str) -> dict[str, str]:
 def mock_ai(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "mock")
     monkeypatch.setattr(settings, "environment", "development")
+    client.cookies.clear()
 
 
 def test_registration_rejects_short_password():

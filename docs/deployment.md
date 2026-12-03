@@ -47,6 +47,12 @@ AI_BASE_URL=
 OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
 AI_TIMEOUT_SECONDS=30
 
+# Google Calendar (optional). Create OAuth credentials in Google Cloud Console and
+# add the authorized redirect URI: https://your-domain/api/v1/calendar/google/callback
+GOOGLE_CLIENT_ID=CHANGE_ME
+GOOGLE_CLIENT_SECRET=CHANGE_ME
+GOOGLE_REDIRECT_URI=https://app.example.com/api/v1/calendar/google/callback
+
 # Rate limiting (in-memory, per backend process)
 RATE_LIMIT_MAX_REQUESTS=10
 RATE_LIMIT_WINDOW_SECONDS=60

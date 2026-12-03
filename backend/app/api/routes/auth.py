@@ -73,7 +73,7 @@ async def login(request: Request, payload: LoginRequest, response: Response, db:
         secure=(settings.environment == "production"),
         samesite="lax",
         max_age=int(security.ACCESS_TOKEN_EXPIRE_MINUTES * 60),
-        path="/api/v1/auth",
+        path="/api/v1",
     )
 
     return LoginResponse(
@@ -92,7 +92,7 @@ async def login(request: Request, payload: LoginRequest, response: Response, db:
 
 @router.post("/logout")
 async def logout(response: Response) -> dict:
-    response.delete_cookie(key="access_token", path="/api/v1/auth")
+    response.delete_cookie(key="access_token", path="/api/v1")
     return {"detail": "Logged out"}
 
 
