@@ -20,6 +20,23 @@ async function register(page: Page): Promise<string> {
   return email;
 }
 
+test("landing page introduces the product and routes to auth", async ({ page }) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "A calmer place for your thoughts to land." }),
+  ).toBeVisible();
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(1);
+
+  await page.getByRole("link", { name: "Get started" }).click();
+  await expect(page).toHaveURL(/\/register$/);
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 test("layout is responsive and navigation works at this viewport", async ({ page }, testInfo) => {
   await register(page);
 
