@@ -10,14 +10,19 @@ import {
   PRIORITIES,
   STATUSES,
   completeTask,
+  createReminder,
   createSubtask,
   deleteSubtask,
   deleteTask,
   getTask,
+  listReminders,
   listSubtasks,
+  reminderAction,
+  deleteReminder,
   suggestTimes,
   updateSubtask,
   updateTask,
+  type Reminder,
   type SchedulingSuggestion,
   type Subtask,
   type Task,
@@ -54,6 +59,10 @@ function TaskDetailContent({ id }: { id: string }) {
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [manualStart, setManualStart] = useState("");
   const [manualEnd, setManualEnd] = useState("");
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [remindersLoading, setRemindersLoading] = useState(true);
+  const [reminderTime, setReminderTime] = useState("");
+  const [settingReminder, setSettingReminder] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,6 +82,15 @@ function TaskDetailContent({ id }: { id: string }) {
       setScheduleError(null);
       setManualStart(toDateTimeLocalValue(t.scheduled_start));
       setManualEnd(toDateTimeLocalValue(t.scheduled_end));
+      setRemindersLoading(true);
+      try {
+        const all = await listReminders();
+        setReminders(all.filter((r) => r.task_id === t.id));
+      } catch {
+        setReminders([]);
+      } finally {
+        setRemindersLoading(false);
+      }
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         setError(err instanceof Error ? err.message : "Could not load task");
@@ -185,6 +203,60 @@ function TaskDetailContent({ id }: { id: string }) {
       setScheduleError(null);
     } catch (err) {
       setScheduleError(err instanceof Error ? err.message : "Could not schedule this task");
+    }
+  }
+
+  async function createTaskReminder() {
+    if (!task) return;
+    if (!reminderTime) {
+      setScheduleError("Pick a time for the reminder.");
+      return;
+    }
+    setSettingReminder(true);
+    setScheduleError(null);
+    try {
+      await createReminder({
+        task_id: task.id,
+        remind_at: new Date(reminderTime).toISOString(),
+        notification_type: "task_due",
+      });
+      setReminderTime("");
+      setRemindersLoading(true);
+      try {
+        const all = await listReminders();
+        if (!task) return;
+        setReminders(all.filter((r) => r.task_id === task.id));
+      } catch {
+        setReminders([]);
+      } finally {
+        setRemindersLoading(false);
+      }
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not set a reminder");
+    } finally {
+      setSettingReminder(false);
+    }
+  }
+
+  async function onReminderAction(reminder: Reminder, action: "start_now" | "snooze_later" | "im_busy" | "mark_complete") {
+    try {
+      const result = await reminderAction(reminder.id, { action });
+      setReminders((prev) => prev.map((r) => (r.id === result.reminder.id ? result.reminder : r)));
+      if (action === "mark_complete") {
+        const updatedTask = await getTask(task!.id);
+        setTask(updatedTask);
+      }
+    } catch (err) {
+      setScheduleError(err instanceof Error ? err.message : "Could not update the reminder");
+    }
+  }
+
+  async function deleteTaskReminder(reminder: Reminder) {
+    try {
+      await deleteReminder(reminder.id);
+      setReminders((prev) => prev.filter((r) => r.id !== reminder.id));
+    } catch {
+      setScheduleError("Could not delete the reminder");
     }
   }
 
@@ -486,6 +558,99 @@ function TaskDetailContent({ id }: { id: string }) {
                 </button>
               </div>
             </>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Reminders</h2>
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            Set a gentle reminder for this task. Nothing fires during your quiet hours.
+          </p>
+          {remindersLoading ? (
+            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Loading reminders…</p>
+          ) : reminders.length === 0 ? (
+            <div className="mt-3 flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <input
+                  type="datetime-local"
+                  value={reminderTime}
+                  onChange={(e) => setReminderTime(e.target.value)}
+                  className="flex-1 h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => void createTaskReminder()}
+                  disabled={settingReminder || !reminderTime}
+                  className="h-10 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {settingReminder ? "Setting…" : "Set reminder"}
+                </button>
+              </div>
+              {scheduleError ? <p className="mt-1 text-sm text-red-600 dark:text-red-400">{scheduleError}</p> : null}
+              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                No reminders set for this task yet. Pick a time and we&apos;ll nudge you gently.
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-3 flex flex-col gap-2">
+              {reminders.map((reminder) => {
+                const isPending = reminder.status === "pending";
+                return (
+                  <li key={reminder.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                    <div className="flex-1">
+                      <p className="text-sm font-medium">
+                        {formatDateTime(reminder.remind_at)}
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {isPending ? "Pending" : reminder.status === "sent" ? "Completed" : "Dismissed"}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {isPending ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void onReminderAction(reminder, "start_now")}
+                            className="h-9 rounded-full bg-zinc-900 px-3 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                          >
+                            Start now
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onReminderAction(reminder, "snooze_later")}
+                            className="h-9 rounded-full border border-zinc-300 px-3 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+                          >
+                            Snooze 15 min
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onReminderAction(reminder, "im_busy")}
+                            className="h-9 rounded-full border border-zinc-300 px-3 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+                          >
+                            I&apos;m busy
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void onReminderAction(reminder, "mark_complete")}
+                          className="h-9 rounded-full bg-emerald-600 px-3 text-xs font-medium text-white"
+                        >
+                          Done
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void deleteTaskReminder(reminder)}
+                        className="h-9 rounded-full border border-zinc-300 px-3 text-xs font-medium text-zinc-500 dark:border-zinc-700 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </section>
 

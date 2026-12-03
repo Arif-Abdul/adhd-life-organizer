@@ -158,6 +158,106 @@ export interface CalendarEvent {
   html_link: string | null;
 }
 
+export interface QuietHours {
+  enabled: boolean;
+  start: string | null;
+  end: string | null;
+}
+
+export interface UserPreferences {
+  id: number;
+  user_id: number;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string | null;
+  quiet_hours_end: string | null;
+  preferred_working_hours_start: string | null;
+  preferred_working_hours_end: string | null;
+  reminder_default_intervals_minutes: number[] | null;
+  push_notifications_enabled: boolean;
+  email_notifications_enabled: boolean;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface Reminder {
+  id: number;
+  user_id: number;
+  task_id: number;
+  remind_at: string;
+  status: "pending" | "sent" | "dismissed" | "snoozed";
+  notification_type: "task_due" | "task_starting_soon";
+  snooze_count: number;
+  max_snoozes: number;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface ReminderCreateInput {
+  task_id: number;
+  remind_at: string;
+  notification_type?: "task_due" | "task_starting_soon";
+}
+
+export interface ReminderUpdateInput {
+  remind_at?: string;
+  notification_type?: "task_due" | "task_starting_soon";
+}
+
+export interface ReminderActionInput {
+  action: "start_now" | "snooze_later" | "im_busy" | "reschedule" | "mark_complete";
+  snooze_minutes?: number;
+  new_remind_at?: string;
+}
+
+export interface ReminderActionResult {
+  reminder: Reminder;
+  message: string;
+}
+
+export interface UserPreferencesUpdateInput {
+  quiet_hours_enabled?: boolean;
+  quiet_hours_start?: string | null;
+  quiet_hours_end?: string | null;
+  preferred_working_hours_start?: string | null;
+  preferred_working_hours_end?: string | null;
+  push_notifications_enabled?: boolean;
+  email_notifications_enabled?: boolean;
+}
+
+export async function getPreferences(): Promise<UserPreferences> {
+  return request<UserPreferences>("/notifications/preferences");
+}
+
+export async function updatePreferences(input: UserPreferencesUpdateInput): Promise<UserPreferences> {
+  return request<UserPreferences>("/notifications/preferences", { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export async function listReminders(): Promise<Reminder[]> {
+  const data = await request<{ reminders: Reminder[] }>("/notifications/reminders");
+  return data.reminders;
+}
+
+export async function createReminder(input: ReminderCreateInput): Promise<Reminder> {
+  return request<Reminder>("/notifications/reminders", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function updateReminder(id: number, input: ReminderUpdateInput): Promise<Reminder> {
+  return request<Reminder>(`/notifications/reminders/${id}`, { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export async function reminderAction(id: number, input: ReminderActionInput): Promise<ReminderActionResult> {
+  return request<ReminderActionResult>(`/notifications/reminders/${id}/action`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function deleteReminder(id: number): Promise<void> {
+  await request(`/notifications/reminders/${id}`, { method: "DELETE" });
+}
+
+export async function getDueReminders(): Promise<Reminder[]> {
+  const data = await request<{ due_reminders: Reminder[] }>("/notifications/reminders/due");
+  return data.due_reminders;
+}
+
 export interface FreePeriod {
   id: string;
   start_time: string;

@@ -438,6 +438,64 @@ Next recommended task: verify live Google OAuth with real credentials, then even
 ### Remaining for Milestone 8
 - Live Google credential verification and event creation/sync (later phase, with approval).
 - Two-way calendar synchronization and multi-connection support.
+### Next recommended development step
+**Milestone 10 - Voice and Advanced Features**.
+
+## Milestone 9 - Notifications (completed)
+
+### Status
+Current milestone: **9 - Notifications** (completed)
+Next recommended task: **Milestone 10 - Voice and Advanced Features**.
+
+### Implemented
+- Backend:
+  - `UserPreferences` model and `TaskReminder` model (`backend/app/models/user_preferences.py`)
+    and migration `0006_user_preferences_and_reminders` (quiet hours, preferred working
+    hours, reminder intervals, push/email toggles; reminders with status, snooze count,
+    max snoozes).
+  - Notification service (`backend/app/services/notification_service.py`):
+    - `get_or_create_preferences` / `update_preferences` / `preferences_to_read`.
+    - `schedule_reminder` — schedules a reminder for an owned task, respecting quiet
+      hours (fires are shifted out of the quiet-hours window).
+    - `list_reminders`, `get_reminder_or_404`, `get_due_reminders` (for polling/workers).
+    - `snooze_reminder` (bounded by max_snoozes), `dismiss_reminder`,
+      `mark_reminder_complete` (also completes the linked task).
+  - Notification routes (`backend/app/api/routes/notifications.py`):
+    - `GET/PATCH /api/v1/notifications/preferences`.
+    - `GET/POST /api/v1/notifications/reminders`, `GET /api/v1/notifications/reminders/due`.
+    - `PATCH /api/v1/notifications/reminders/{id}`, `POST /api/v1/notifications/reminders/{id}/action`,
+      `DELETE /api/v1/notifications/reminders/{id}`.
+    - All endpoints are authenticated and strictly user-scoped (404 for another user's
+      reminders).
+- Frontend:
+  - Settings: Notification preferences section (quiet hours toggle + start/end time,
+    push notifications toggle), rendered after the Google Calendar section.
+  - Task detail: Reminders section — set a reminder at a chosen time, per-reminder
+    actions (Start now / Snooze 15 min / I'm busy / Done / Delete), pending/dismissed/
+    sent status.
+  - Typed notification client functions in `frontend/lib/api.ts` (getPreferences,
+    updatePreferences, listReminders, createReminder, updateReminder, reminderAction,
+    deleteReminder, getDueReminders) plus types.
+  - Frontend tests: `frontend/tests/notificationsApi.test.ts` — 21 total unit tests.
+- Docs: notifications API reference (`docs/api.md`), `user_preferences` and
+  `task_reminders` tables + migration 0006 (`docs/database.md`), development log M9
+  section, README status.
+
+### Tested
+- `python -m pytest backend/tests -q` -> **63 passed** (full suite, including notifications).
+- `npx vitest run` in `frontend` -> **21 passed** (TaskCard, API client, calendar API client, notifications API client).
+- `npm run lint` and `npm run build` pass in `frontend`.
+- `npx playwright test` -> **6 passed** (mobile + desktop flows).
+
+### Known issues
+- Reminder delivery is polling-based (`GET /notifications/reminders/due`); a real push
+  service / background worker and Firebase Cloud Messaging (for future Android) are
+  documented as later-phase work.
+- Browser push permission is requested on demand but not yet wired to fire reminders
+  client-side.
+
+### Remaining for Milestone 9
+- None.
 
 ### Next recommended development step
-**Milestone 9 - Notifications**.
+**Milestone 10 - Voice and Advanced Features**.

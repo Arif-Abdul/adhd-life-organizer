@@ -111,6 +111,40 @@ python -m alembic -c backend/alembic.ini current
 A user may hold one `google` connection (`uq_calendar_connections_user_provider`), and all
 reads/writes are scoped by `user_id`.
 
+### `user_preferences`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | integer | primary key |
+| user_id | integer | FK → `users.id`, cascade delete, indexed, unique |
+| quiet_hours_enabled | boolean | default `false` |
+| quiet_hours_start / quiet_hours_end | time | nullable wall-clock window |
+| preferred_working_hours_start / preferred_working_hours_end | time | nullable, informational only |
+| reminder_default_intervals_minutes | text | JSON array of minutes, default `[15, 60, 1440]` |
+| push_notifications_enabled | boolean | default `false` |
+| email_notifications_enabled | boolean | default `false` |
+| created_at / updated_at | timestamptz | |
+
+One preferences row per user. Quiet hours are respected when scheduling reminders;
+nothing fires during the quiet-hours window.
+
+### `task_reminders`
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | integer | primary key |
+| user_id | integer | FK → `users.id`, cascade delete, indexed |
+| task_id | integer | FK → `tasks.id`, cascade delete, indexed |
+| remind_at | timestamptz | when the reminder should fire (UTC) |
+| status | varchar(32) | `pending`, `sent`, `dismissed`, `snoozed` |
+| notification_type | varchar(32) | `task_due` or `task_starting_soon` |
+| snooze_count | integer | default `0` |
+| max_snoozes | integer | default `3`, bounds gentle follow-ups |
+| created_at / updated_at | timestamptz | |
+
+All reads/writes are scoped by `user_id`; a reminder can only touch its owning user's
+tasks.
+
 ## Migrations
 
 | Revision | Description |
@@ -120,6 +154,7 @@ reads/writes are scoped by `user_id`.
 | 0003 | Tasks and subtasks |
 | 0004 | Conversations and messages |
 | 0005 | Calendar connections |
+| 0006 | User preferences and task reminders |
 
 ## Isolation
 
@@ -129,3 +164,6 @@ is deleted.
 
 Conversations and messages also carry `user_id`. Every conversation read, chat, apply,
 and dismiss path verifies ownership and returns `404` for another user's records.
+
+Calendar connections, user preferences, and task reminders are all strictly scoped by
+`user_id` with cascade delete on the user.

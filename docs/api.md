@@ -157,6 +157,34 @@ when no provider is configured, `502` on unusable provider output.
 `/ai/recommend-next` and `/ai/daily-plan` are deterministic planning helpers and do
 not require an AI provider.
 
+## Notifications
+
+Reminders are gentle and bounded: quiet hours are respected, snoozes are capped at
+three, and a user can never see or modify another user's reminders. The backend
+schedules reminders independently of AI generation.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/notifications/preferences` | Get the user's notification preferences (created with defaults on first read). |
+| PATCH | `/notifications/preferences` | Update quiet hours, working hours, and push/email toggles. |
+| GET | `/notifications/reminders` | List the user's task reminders, ordered by remind time. |
+| POST | `/notifications/reminders` | Schedule a reminder for one of the user's tasks (`201`). |
+| GET | `/notifications/reminders/due` | Return pending reminders due now (for polling by clients or workers). |
+| PATCH | `/notifications/reminders/{id}` | Reschedule a reminder (quiet hours still respected). |
+| POST | `/notifications/reminders/{id}/action` | Handle a notification action: `start_now`, `snooze_later`, `im_busy`, `reschedule`, `mark_complete`. |
+| DELETE | `/notifications/reminders/{id}` | Delete a reminder (`204`). |
+
+`POST /notifications/reminders` request:
+
+```json
+{ "task_id": 5, "remind_at": "2026-12-05T14:00:00+00:00", "notification_type": "task_due" }
+```
+
+Reminder statuses: `pending`, `sent`, `dismissed`, `snoozed`.
+Notification types: `task_due`, `task_starting_soon`.
+Reminder actions: `start_now` (opens the task), `snooze_later` (moves the fire time
+forward, capped at three snoozes), `im_busy` (dismisses), `reschedule` (picks a new
+time), `mark_complete` (marks the reminder sent and completes the linked task).
 
 ## Ownership rules
 

@@ -13,7 +13,8 @@ turn them into realistic tasks, and always have one clear next step.
 - Milestone 6 — AI Assistant and Recommendations: complete
 - Milestone 7 — Testing and MVP Release: complete
 - Milestone 8 - Google Calendar: backend wiring and scheduling UI complete (live Google OAuth pending real credentials)
-- Next: Milestone 9 — Notifications
+- Milestone 9 - Notifications: complete (quiet hours, preferences, reminders, gentle actions)
+- Next: Milestone 10 - Voice and Advanced Features
 
 ## Tech stack
 

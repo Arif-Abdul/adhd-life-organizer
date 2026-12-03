@@ -5,11 +5,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   disconnectCalendar,
   getAIStatus,
+  getPreferences,
   listCalendarConnections,
   logout,
   me,
   startGoogleOAuth,
+  updatePreferences,
   type CalendarConnection,
+  type UserPreferences,
 } from "@/lib/api";
 import { AIStatus, User } from "@/lib/api";
 import AppNav from "@/components/AppNav";
@@ -54,7 +57,6 @@ function GoogleCalendarSection({
   onDisconnect: (connectionId: number) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const [disconnectingId, setDisconnectingId] = useState<number | null>(null);
 
   if (loading) {
     return (
@@ -98,7 +100,7 @@ function GoogleCalendarSection({
             </p>
             <button
               type="button"
-              disabled={disconnectingId !== null}
+              disabled={confirming}
               onClick={() => setConfirming((prev) => !prev)}
               className={`h-11 w-full rounded-full border px-4 text-sm font-medium disabled:opacity-60 ${
                 confirming
@@ -106,7 +108,7 @@ function GoogleCalendarSection({
                   : "border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-200"
               }`}
             >
-              {disconnectingId !== null ? "Working…" : confirming ? "Tap again to confirm disconnect" : "Disconnect"}
+              {confirming ? "Tap again to confirm disconnect" : "Disconnect"}
             </button>
             {confirming ? (
               <button
@@ -136,6 +138,155 @@ function GoogleCalendarSection({
   );
 }
 
+function NotificationPreferencesSection({
+  preferences,
+  loading,
+  onUpdate,
+}: {
+  preferences: UserPreferences | null;
+  loading: boolean;
+  onUpdate: (input: { quiet_hours_enabled?: boolean; quiet_hours_start?: string | null; quiet_hours_end?: string | null; push_notifications_enabled?: boolean }) => void;
+}) {
+  const [saving, setSaving] = useState(false);
+
+  if (loading) {
+    return (
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+        <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Notifications</h2>
+        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Loading your notification preferences…</p>
+      </section>
+    );
+  }
+
+  const prefs = preferences ?? {
+    id: 0,
+    user_id: 0,
+    quiet_hours_enabled: false,
+    quiet_hours_start: null,
+    quiet_hours_end: null,
+    preferred_working_hours_start: null,
+    preferred_working_hours_end: null,
+    reminder_default_intervals_minutes: null,
+    push_notifications_enabled: false,
+    email_notifications_enabled: false,
+    created_at: "",
+    updated_at: null,
+  };
+
+  return (
+    <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+      <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Notifications &amp; reminders</h2>
+      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        Gentle reminders help you start tasks without pressure. Nothing fires during quiet hours, and you can always snooze or dismiss.
+      </p>
+
+      <div className="mt-4 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Quiet hours</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              No reminders will fire during this window. They resume automatically afterward.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.quiet_hours_enabled}
+            onClick={() => {
+              setSaving(true);
+              onUpdate({ quiet_hours_enabled: !prefs.quiet_hours_enabled });
+              setSaving(false);
+            }}
+            className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+              prefs.quiet_hours_enabled
+                ? "bg-emerald-600 border-emerald-600"
+                : "bg-zinc-200 border-zinc-300 dark:bg-zinc-700 dark:border-zinc-600"
+            }`}
+          >
+            <span
+              className={`inline-block h-3 w-3 rounded-full bg-white shadow ring-0 transition-transform ${prefs.quiet_hours_enabled ? "translate-x-7" : "translate-x-1"}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {prefs.quiet_hours_enabled ? (
+          <div className="ml-10 flex flex-col gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                Start
+                <input
+                  type="time"
+                  value={prefs.quiet_hours_start ?? ""}
+                  onChange={(e) => {
+                    setSaving(true);
+                    onUpdate({ quiet_hours_start: e.target.value || null });
+                    setSaving(false);
+                  }}
+                  disabled={saving}
+                  className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 disabled:opacity-60"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                End
+                <input
+                  type="time"
+                  value={prefs.quiet_hours_end ?? ""}
+                  onChange={(e) => {
+                    setSaving(true);
+                    onUpdate({ quiet_hours_end: e.target.value || null });
+                    setSaving(false);
+                  }}
+                  disabled={saving}
+                  className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 disabled:opacity-60"
+                />
+              </label>
+            </div>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Example: 22:00 to 08:00 keeps your evenings and mornings calm.
+            </p>
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Push notifications</h3>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Receive browser reminders when a task is due.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.push_notifications_enabled}
+            onClick={() => {
+              setSaving(true);
+              onUpdate({ push_notifications_enabled: !prefs.push_notifications_enabled });
+              setSaving(false);
+            }}
+            className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+              prefs.push_notifications_enabled
+                ? "bg-emerald-600 border-emerald-600"
+                : "bg-zinc-200 border-zinc-300 dark:bg-zinc-700 dark:border-zinc-600"
+            }`}
+          >
+            <span
+              className={`inline-block h-3 w-3 rounded-full bg-white shadow ring-0 transition-transform ${prefs.push_notifications_enabled ? "translate-x-7" : "translate-x-1"}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {prefs.push_notifications_enabled ? (
+          <p className="ml-10 text-xs text-zinc-500 dark:text-zinc-400">
+            Enable browser notifications when prompted. You can turn this off anytime in your browser settings.
+          </p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 function SettingsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -143,6 +294,8 @@ function SettingsContent() {
   const [ai, setAi] = useState<AIStatus | null>(null);
   const [connections, setConnections] = useState<CalendarConnection[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
+  const [preferences, setPreferences] = useState<UserPreferences | null>(null);
+  const [preferencesLoading, setPreferencesLoading] = useState(true);
   const [loading, setLoading] = useState(true);
 
   const calendarStatus = searchParams.get("calendar");
@@ -187,6 +340,39 @@ function SettingsContent() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadPreferences() {
+      setPreferencesLoading(true);
+      try {
+        const prefs = await getPreferences();
+        if (!cancelled) setPreferences(prefs);
+      } catch {
+        if (!cancelled) setPreferences(null);
+      } finally {
+        if (!cancelled) setPreferencesLoading(false);
+      }
+    }
+    void loadPreferences();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function onUpdatePreferences(input: {
+    quiet_hours_enabled?: boolean;
+    quiet_hours_start?: string | null;
+    quiet_hours_end?: string | null;
+    push_notifications_enabled?: boolean;
+  }) {
+    try {
+      const updated = await updatePreferences(input);
+      setPreferences(updated);
+    } catch {
+      // keep the UI as-is; the user can retry
+    }
+  }
 
   async function onDisconnect(connectionId: number) {
     try {
@@ -252,6 +438,12 @@ function SettingsContent() {
         </section>
 
         <GoogleCalendarSection connection={connection} loading={calendarLoading} onDisconnect={onDisconnect} />
+
+        <NotificationPreferencesSection
+          preferences={preferences}
+          loading={preferencesLoading}
+          onUpdate={onUpdatePreferences}
+        />
 
         <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
           <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">AI configuration</h2>
