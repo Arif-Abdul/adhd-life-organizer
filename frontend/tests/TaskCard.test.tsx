@@ -80,6 +80,17 @@ describe("TaskCard", () => {
     expect(screen.getByText("Finish the website")).toHaveClass("line-through");
   });
 
+  it("calls onUncomplete when undo is pressed for a completed task", async () => {
+    const user = userEvent.setup();
+    const onUncomplete = vi.fn();
+    const task = makeTask({ status: "Completed", completed_at: "2026-12-03T10:00:00Z" });
+    render(<TaskCard task={task} onComplete={vi.fn()} onUncomplete={onUncomplete} />);
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(onUncomplete).toHaveBeenCalledWith(task);
+  });
+
   it("disables completion when no handler is provided", () => {
     render(<TaskCard task={makeTask()} />);
     expect(screen.getByRole("button", { name: "Mark complete" })).toBeDisabled();

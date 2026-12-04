@@ -142,6 +142,40 @@ def test_reminder_list_and_due():
     assert r.json()["due_reminders"] == []
 
 
+def test_due_reminders_respect_quiet_hours():
+    token = register_and_login()
+    task = create_task(token)
+    # Reminder scheduled to fire inside quiet hours (22:00 -> 08:00 UTC).
+    remind_at = datetime(2026, 12, 4, 1, 0, 0, tzinfo=timezone.utc)
+    r = client.post(
+        "/api/v1/notifications/reminders",
+        json={"task_id": task["id"], "remind_at": remind_at.isoformat()},
+        headers=auth(token),
+    )
+    reminder_id = r.json()["id"]
+
+    # Quiet hours enabled -> the in-window due reminder must not be returned.
+    client.patch(
+        "/api/v1/notifications/preferences",
+        json={"quiet_hours_enabled": True, "quiet_hours_start": "22:00", "quiet_hours_end": "08:00"},
+        headers=auth(token),
+    )
+    r = client.get("/api/v1/notifications/reminders/due", headers=auth(token))
+    assert r.status_code == 200
+    assert r.json()["due_reminders"] == []
+
+    # Quiet hours disabled -> the same due reminder is returned again (auto-resume).
+    client.patch(
+        "/api/v1/notifications/preferences",
+        json={"quiet_hours_enabled": False},
+        headers=auth(token),
+    )
+    r = client.get("/api/v1/notifications/reminders/due", headers=auth(token))
+    assert r.status_code == 200
+    assert len(r.json()["due_reminders"]) == 1
+    assert r.json()["due_reminders"][0]["id"] == reminder_id
+
+
 def test_reminder_snooze_and_dismiss():
     token = register_and_login()
     task = create_task(token)

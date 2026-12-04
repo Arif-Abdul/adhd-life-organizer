@@ -1,21 +1,68 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import AppNav from "@/components/AppNav";
 import {
+  deleteMe,
   disconnectCalendar,
+  deleteAIConfig,
+  getAIConfig,
   getAIStatus,
   getPreferences,
   listCalendarConnections,
   logout,
   me,
   startGoogleOAuth,
+  updateMe,
+  updateAIConfig,
   updatePreferences,
+  type AIStatus,
+  type AIConfig,
+  type AIProvider,
   type CalendarConnection,
+  type User,
   type UserPreferences,
 } from "@/lib/api";
-import { AIStatus, User } from "@/lib/api";
-import AppNav from "@/components/AppNav";
+
+const COMMON_TIMEZONES = [
+  "UTC",
+  "Asia/Kolkata",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "Europe/London",
+  "Europe/Berlin",
+  "Europe/Paris",
+  "Asia/Dubai",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+];
+
+const AI_PROVIDER_DEFAULTS: Record<AIProvider, { model: string; base_url: string }> = {
+  openai: { model: "gpt-4o-mini", base_url: "" },
+  anthropic: { model: "claude-sonnet-4-5", base_url: "https://api.anthropic.com" },
+  gemini: { model: "gemini-3.8-flash", base_url: "" },
+  groq: { model: "llama-3.3-70b-versatile", base_url: "" },
+  ollama: { model: "llama3.1", base_url: "http://127.0.0.1:11434/v1" },
+  custom: { model: "recursive/flint-v1.1:free", base_url: "https://openrouter.ai/api/v1" },
+  mock: { model: "rule-based-dev", base_url: "" },
+};
+
+const OPENROUTER_FREE_MODELS = [
+  { id: "recursive/flint-v1.1:free", label: "Recursive: Flint 1.1" },
+  { id: "google/gemma-4-31b-it:free", label: "Google: Gemma 4 31B Instruct" },
+  { id: "google/gemma-4-26b-a4b-it:free", label: "Google: Gemma 4 26B A4B Instruct" },
+  { id: "nvidia/nemotron-3.5-lightning:free", label: "NVIDIA: Nemotron 3.5 Lightning" },
+  { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "NVIDIA: Nemotron 3 Ultra 550B" },
+  { id: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", label: "NVIDIA: Nemotron 3 Nano Omni" },
+  { id: "liquid/lfm-3-1.7b:free", label: "Liquid: LFM 3.1 7B" },
+  { id: "particle-ai/particle-1:free", label: "Particle: Particle 1" },
+  { id: "baidu/ernie-5.5-flash-preview:free", label: "Baidu: Ernie 5.5 Flash" },
+  { id: "~recursive/flint-latest:free", label: "Recursive: Flint Latest" },
+];
 
 function GoogleLogo({ className }: { className?: string }) {
   return (
@@ -42,9 +89,9 @@ function GoogleLogo({ className }: { className?: string }) {
 
 function statusStyles(status: string | null): { label: string; className: string } {
   if (status === "connected") {
-    return { label: "Connected", className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300" };
+    return { label: "Connected", className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300" };
   }
-  return { label: "Not connected", className: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300" };
+  return { label: "Not connected", className: "bg-[var(--surface-muted)] text-[var(--text-muted)]" };
 }
 
 function GoogleCalendarSection({
@@ -60,9 +107,9 @@ function GoogleCalendarSection({
 
   if (loading) {
     return (
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Google Calendar</h2>
-        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Checking your calendar connection…</p>
+      <section className="card p-6">
+        <h2 className="section-kicker">Google Calendar</h2>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">Checking your calendar connection…</p>
       </section>
     );
   }
@@ -70,17 +117,17 @@ function GoogleCalendarSection({
   const status = statusStyles(connection?.connection_status ?? null);
 
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+    <section className="card p-6">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Google Calendar</h2>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+          <h2 className="section-kicker">Google Calendar</h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
             {connection
               ? "Your calendar is connected. The planner can gently suggest quiet moments for your tasks."
               : "Connect Google Calendar to see what’s already booked and get gentle scheduling suggestions."}
           </p>
         </div>
-        <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
+        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
           <span className={`h-2 w-2 rounded-full ${connection?.connection_status === "connected" ? "bg-emerald-500" : "bg-zinc-400"}`} />
           {status.label}
         </span>
@@ -90,25 +137,20 @@ function GoogleCalendarSection({
         {connection?.connection_status === "connected" ? (
           <>
             {connection.account_email ? (
-              <p className="text-sm text-zinc-700 dark:text-zinc-300">
+              <p className="text-sm text-[var(--text)]">
                 <span className="font-medium">Account:</span> {connection.account_email}
               </p>
             ) : null}
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-[var(--text-muted)]">
               We only read your events. Tasks you schedule are suggestions — nothing is ever written to your calendar without your
               explicit action.
             </p>
             <button
               type="button"
-              disabled={confirming}
               onClick={() => setConfirming((prev) => !prev)}
-              className={`h-11 w-full rounded-full border px-4 text-sm font-medium disabled:opacity-60 ${
-                confirming
-                  ? "border-red-300 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"
-                  : "border-zinc-300 text-zinc-700 dark:border-zinc-700 dark:text-zinc-200"
-              }`}
+              className={`btn-secondary w-full ${confirming ? "border-red-300 text-red-700 dark:border-red-900 dark:text-red-300" : ""}`}
             >
-              {confirming ? "Tap again to confirm disconnect" : "Disconnect"}
+              {confirming ? "Cancel disconnect" : "Disconnect"}
             </button>
             {confirming ? (
               <button
@@ -117,18 +159,14 @@ function GoogleCalendarSection({
                   setConfirming(false);
                   onDisconnect(connection.id);
                 }}
-                className="h-11 w-full rounded-full bg-red-600 px-4 text-sm font-medium text-white"
+                className="inline-flex h-11 w-full items-center justify-center rounded-full bg-red-600 px-4 text-sm font-medium text-white"
               >
                 Yes, disconnect my calendar
               </button>
             ) : null}
           </>
         ) : (
-          <button
-            type="button"
-            onClick={() => startGoogleOAuth()}
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-          >
+          <button type="button" onClick={() => startGoogleOAuth()} className="btn-primary w-full">
             <GoogleLogo className="h-5 w-5" />
             Connect Google Calendar
           </button>
@@ -145,15 +183,22 @@ function NotificationPreferencesSection({
 }: {
   preferences: UserPreferences | null;
   loading: boolean;
-  onUpdate: (input: { quiet_hours_enabled?: boolean; quiet_hours_start?: string | null; quiet_hours_end?: string | null; push_notifications_enabled?: boolean }) => void;
+  onUpdate: (input: {
+    quiet_hours_enabled?: boolean;
+    quiet_hours_start?: string | null;
+    quiet_hours_end?: string | null;
+    preferred_working_hours_start?: string | null;
+    preferred_working_hours_end?: string | null;
+    push_notifications_enabled?: boolean;
+  }) => void;
 }) {
   const [saving, setSaving] = useState(false);
 
   if (loading) {
     return (
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Notifications</h2>
-        <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Loading your notification preferences…</p>
+      <section className="card p-6">
+        <h2 className="section-kicker">Notifications &amp; reminders</h2>
+        <p className="mt-2 text-sm text-[var(--text-muted)]">Loading your notification preferences…</p>
       </section>
     );
   }
@@ -173,18 +218,28 @@ function NotificationPreferencesSection({
     updated_at: null,
   };
 
+  async function togglePush() {
+    const next = !prefs.push_notifications_enabled;
+    if (next && typeof window !== "undefined" && "Notification" in window && Notification.permission === "default") {
+      await Notification.requestPermission().catch(() => undefined);
+    }
+    setSaving(true);
+    onUpdate({ push_notifications_enabled: next });
+    setSaving(false);
+  }
+
   return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-      <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Notifications &amp; reminders</h2>
-      <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+    <section className="card p-6">
+      <h2 className="section-kicker">Notifications &amp; reminders</h2>
+      <p className="mt-1 text-sm text-[var(--text-muted)]">
         Gentle reminders help you start tasks without pressure. Nothing fires during quiet hours, and you can always snooze or dismiss.
       </p>
 
       <div className="mt-4 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Quiet hours</h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <h3 className="text-sm font-medium text-[var(--text)]">Quiet hours</h3>
+            <p className="text-xs text-[var(--text-muted)]">
               No reminders will fire during this window. They resume automatically afterward.
             </p>
           </div>
@@ -197,91 +252,100 @@ function NotificationPreferencesSection({
               onUpdate({ quiet_hours_enabled: !prefs.quiet_hours_enabled });
               setSaving(false);
             }}
-            className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+            className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors ${
               prefs.quiet_hours_enabled
-                ? "bg-emerald-600 border-emerald-600"
-                : "bg-zinc-200 border-zinc-300 dark:bg-zinc-700 dark:border-zinc-600"
+                ? "border-emerald-600 bg-emerald-600"
+                : "border-[var(--border-strong)] bg-[var(--surface-muted)]"
             }`}
           >
             <span
-              className={`inline-block h-3 w-3 rounded-full bg-white shadow ring-0 transition-transform ${prefs.quiet_hours_enabled ? "translate-x-7" : "translate-x-1"}`}
+              className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                prefs.quiet_hours_enabled ? "translate-x-7" : "translate-x-1"
+              }`}
               aria-hidden="true"
             />
           </button>
         </div>
 
         {prefs.quiet_hours_enabled ? (
-          <div className="ml-10 flex flex-col gap-3">
+          <div className="card-muted flex flex-col gap-3 p-3.5">
             <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-                Start
+              <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                Quiet start
                 <input
                   type="time"
                   value={prefs.quiet_hours_start ?? ""}
-                  onChange={(e) => {
-                    setSaving(true);
-                    onUpdate({ quiet_hours_start: e.target.value || null });
-                    setSaving(false);
-                  }}
+                  onChange={(e) => onUpdate({ quiet_hours_start: e.target.value || null })}
                   disabled={saving}
-                  className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 disabled:opacity-60"
+                  className="input h-10 py-1.5"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-                End
+              <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                Quiet end
                 <input
                   type="time"
                   value={prefs.quiet_hours_end ?? ""}
-                  onChange={(e) => {
-                    setSaving(true);
-                    onUpdate({ quiet_hours_end: e.target.value || null });
-                    setSaving(false);
-                  }}
+                  onChange={(e) => onUpdate({ quiet_hours_end: e.target.value || null })}
                   disabled={saving}
-                  className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 disabled:opacity-60"
+                  className="input h-10 py-1.5"
                 />
               </label>
             </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs text-[var(--text-muted)]">
               Example: 22:00 to 08:00 keeps your evenings and mornings calm.
             </p>
           </div>
         ) : null}
 
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <h3 className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Push notifications</h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400">
-              Receive browser reminders when a task is due.
-            </p>
+            <h3 className="text-sm font-medium text-[var(--text)]">Push notifications</h3>
+            <p className="text-xs text-[var(--text-muted)]">Receive browser reminders when a task is due.</p>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={prefs.push_notifications_enabled}
-            onClick={() => {
-              setSaving(true);
-              onUpdate({ push_notifications_enabled: !prefs.push_notifications_enabled });
-              setSaving(false);
-            }}
-            className={`relative inline-flex h-7 w-14 shrink-0 cursor-pointer rounded-full border-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 focus-visible:ring-offset-2 ${
+            onClick={() => void togglePush()}
+            className={`relative inline-flex h-7 w-13 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors ${
               prefs.push_notifications_enabled
-                ? "bg-emerald-600 border-emerald-600"
-                : "bg-zinc-200 border-zinc-300 dark:bg-zinc-700 dark:border-zinc-600"
+                ? "border-emerald-600 bg-emerald-600"
+                : "border-[var(--border-strong)] bg-[var(--surface-muted)]"
             }`}
           >
             <span
-              className={`inline-block h-3 w-3 rounded-full bg-white shadow ring-0 transition-transform ${prefs.push_notifications_enabled ? "translate-x-7" : "translate-x-1"}`}
+              className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                prefs.push_notifications_enabled ? "translate-x-7" : "translate-x-1"
+              }`}
               aria-hidden="true"
             />
           </button>
         </div>
 
-        {prefs.push_notifications_enabled ? (
-          <p className="ml-10 text-xs text-zinc-500 dark:text-zinc-400">
-            Enable browser notifications when prompted. You can turn this off anytime in your browser settings.
-          </p>
-        ) : null}
+        <div className="border-t pt-4">
+          <h3 className="text-sm font-medium text-[var(--text)]">Preferred working hours</h3>
+          <p className="text-xs text-[var(--text-muted)]">Helps the scheduler suggest calm slots during your day.</p>
+          <div className="mt-2 grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+              Day starts
+              <input
+                type="time"
+                value={prefs.preferred_working_hours_start ?? ""}
+                onChange={(e) => onUpdate({ preferred_working_hours_start: e.target.value || null })}
+                className="input h-10 py-1.5"
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+              Day ends
+              <input
+                type="time"
+                value={prefs.preferred_working_hours_end ?? ""}
+                onChange={(e) => onUpdate({ preferred_working_hours_end: e.target.value || null })}
+                className="input h-10 py-1.5"
+              />
+            </label>
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -291,27 +355,60 @@ function SettingsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [user, setUser] = useState<User | null>(null);
+  const [displayName, setDisplayName] = useState("");
+  const [timezone, setTimezone] = useState("UTC");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+
   const [ai, setAi] = useState<AIStatus | null>(null);
+  const [aiConfig, setAiConfig] = useState<AIConfig | null>(null);
+  const [aiApiKey, setAiApiKey] = useState("");
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [connections, setConnections] = useState<CalendarConnection[]>([]);
   const [calendarLoading, setCalendarLoading] = useState(true);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [preferencesLoading, setPreferencesLoading] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const calendarStatus = searchParams.get("calendar");
   const calendarEmail = searchParams.get("email");
+  const googleNotConfigured = calendarStatus === "error" && calendarEmail === "google_not_configured";
+
+  const timezoneOptions = useMemo(() => {
+    const set = new Set(COMMON_TIMEZONES);
+    if (timezone) set.add(timezone);
+    try {
+      const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (detected) set.add(detected);
+    } catch {
+      // ignore
+    }
+    return Array.from(set);
+  }, [timezone]);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
-        const [u, a] = await Promise.all([me(), getAIStatus().catch(() => null)]);
+        const [u, a, config] = await Promise.all([
+          me(),
+          getAIStatus().catch(() => null),
+          getAIConfig().catch(() => null),
+        ]);
         if (!cancelled) {
           setUser(u);
+          setDisplayName(u.display_name ?? "");
+          setTimezone(u.timezone || "UTC");
           setAi(a);
+          setAiConfig(config);
         }
       } catch {
-        // ignore; user state stays null (redirect handled by api client on 401)
+        // redirect handled by api client on 401
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -360,10 +457,31 @@ function SettingsContent() {
     };
   }, []);
 
+  async function onSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingProfile(true);
+    setProfileNotice(null);
+    setProfileError(null);
+    try {
+      const updated = await updateMe({
+        display_name: displayName.trim() || null,
+        timezone,
+      });
+      setUser(updated);
+      setProfileNotice("Profile saved.");
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : "Could not update profile");
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
   async function onUpdatePreferences(input: {
     quiet_hours_enabled?: boolean;
     quiet_hours_start?: string | null;
     quiet_hours_end?: string | null;
+    preferred_working_hours_start?: string | null;
+    preferred_working_hours_end?: string | null;
     push_notifications_enabled?: boolean;
   }) {
     try {
@@ -373,6 +491,53 @@ function SettingsContent() {
       // keep the UI as-is; the user can retry
     }
   }
+
+    async function onSaveAIConfig(e: React.FormEvent) {
+      e.preventDefault();
+      if (!aiConfig) return;
+      setAiSaving(true);
+      setAiNotice(null);
+      setAiError(null);
+      try {
+        const updated = await updateAIConfig({
+          provider: aiConfig.provider as "openai" | "anthropic" | "gemini" | "groq" | "ollama" | "custom" | "mock",
+          model: aiConfig.model || null,
+          base_url: aiConfig.base_url || null,
+          api_key: aiApiKey.trim() || null,
+          enabled: aiConfig.enabled,
+        });
+        setAiConfig(updated);
+        setAiApiKey("");
+        setAiNotice("AI provider saved.");
+        setAi(await getAIStatus());
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : "Could not save AI configuration");
+      } finally {
+        setAiSaving(false);
+      }
+    }
+
+    async function onRemoveAIConfig() {
+      setAiSaving(true);
+      setAiNotice(null);
+      setAiError(null);
+      try {
+        await deleteAIConfig();
+        setAiConfig({
+          provider: "",
+          model: "",
+          base_url: "",
+          api_key_configured: false,
+          enabled: false,
+        });
+        setAi(await getAIStatus());
+        setAiNotice("AI configuration removed.");
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : "Could not remove AI configuration");
+      } finally {
+        setAiSaving(false);
+      }
+    }
 
   async function onDisconnect(connectionId: number) {
     try {
@@ -391,25 +556,54 @@ function SettingsContent() {
     }
   }
 
+  async function onDeleteAccount() {
+    setDeleting(true);
+    try {
+      await deleteMe();
+      router.push("/");
+    } catch {
+      setDeleting(false);
+    }
+  }
+
   const connection = connections[0] ?? null;
 
-  return (
-    <div className="pb-24 md:pb-8">
-      <AppNav />
-      <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
-        <div className="mx-auto max-w-3xl px-4 py-3">
-          <span className="text-base font-semibold tracking-tight">Settings</span>
-        </div>
-      </header>
+  const openRouterFreeModelOptions = useMemo(() => {
+    const current = (aiConfig?.model || "").trim();
+    const selected =
+      OPENROUTER_FREE_MODELS.find((m) => m.id === current)?.id ?? OPENROUTER_FREE_MODELS[0].id;
+    return { selected, options: OPENROUTER_FREE_MODELS };
+  }, [aiConfig?.model]);
 
-      <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
-        {calendarStatus === "error" ? (
+  return (
+    <div className="pb-24 md:pb-10">
+      <AppNav />
+
+      <main className="app-shell flex flex-col gap-5 py-6">
+        <div className="pt-1">
+          <span className="section-kicker text-[var(--accent)]">Preferences</span>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">Settings</h1>
+        </div>
+
+        {googleNotConfigured ? (
+          <div
+            role="status"
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm text-[var(--text-muted)]"
+          >
+            <p className="font-medium text-[var(--text)]">Google Calendar isn&apos;t configured yet.</p>
+            <p className="mt-1">
+              No setup needed for now — task planning works fine without it. You can connect Google Calendar later once the
+              backend has Google credentials configured.
+            </p>
+          </div>
+        ) : null}
+        {calendarStatus === "error" && !googleNotConfigured ? (
           <div
             role="alert"
-            className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+            className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-200"
           >
             <p className="font-medium">We couldn&apos;t connect to Google Calendar.</p>
-            <p className="mt-1 text-amber-700 dark:text-amber-300">
+            <p className="mt-1">
               No worries — you can try again whenever you&apos;re ready. Task planning works fine without it.
             </p>
           </div>
@@ -417,23 +611,49 @@ function SettingsContent() {
         {calendarStatus === "connected" ? (
           <div
             role="status"
-            className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
           >
             <p className="font-medium">Google Calendar connected.</p>
-            {calendarEmail ? <p className="mt-1 text-emerald-700 dark:text-emerald-300">Account: {calendarEmail}</p> : null}
+            {calendarEmail ? <p className="mt-1">Account: {calendarEmail}</p> : null}
           </div>
         ) : null}
 
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Profile</h2>
+        <section className="card p-6">
+          <h2 className="section-kicker">Profile</h2>
           {loading ? (
-            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Loading…</p>
+            <p className="mt-2 text-sm text-[var(--text-muted)]">Loading…</p>
           ) : (
-            <div className="mt-3 flex flex-col gap-1 text-sm">
-              <p><span className="font-medium">Email:</span> {user?.email}</p>
-              <p><span className="font-medium">Display name:</span> {user?.display_name ?? "—"}</p>
-              <p><span className="font-medium">Timezone:</span> {user?.timezone ?? "UTC"}</p>
-            </div>
+            <form onSubmit={onSaveProfile} className="mt-3 flex flex-col gap-3">
+              <p className="text-sm text-[var(--text-muted)]">
+                <span className="font-medium text-[var(--text)]">Email:</span> {user?.email}
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                  Display name
+                  <input
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Your name"
+                    className="input h-10 py-1.5"
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                  Timezone
+                  <select value={timezone} onChange={(e) => setTimezone(e.target.value)} className="input h-10 py-1.5">
+                    {timezoneOptions.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              {profileError ? <p className="text-xs text-[var(--danger)]">{profileError}</p> : null}
+              {profileNotice ? <p className="text-xs text-[var(--success)]">{profileNotice}</p> : null}
+              <button type="submit" disabled={savingProfile} className="btn-primary h-10 w-fit px-5">
+                {savingProfile ? "Saving…" : "Save profile"}
+              </button>
+            </form>
           )}
         </section>
 
@@ -445,15 +665,16 @@ function SettingsContent() {
           onUpdate={onUpdatePreferences}
         />
 
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">AI configuration</h2>
-          {ai ? (
-            <div className="mt-3 flex flex-col gap-1 text-sm">
+        <section className="card p-6">
+          <h2 className="section-kicker">AI configuration</h2>
+          {ai && aiConfig ? (
+            <form onSubmit={onSaveAIConfig} className="mt-3 flex flex-col gap-3">
+              <div className="flex flex-col gap-1 text-sm text-[var(--text)]">
               <p className="flex items-center gap-2">
                 <span className={`h-2 w-2 rounded-full ${ai.available ? "bg-emerald-500" : "bg-zinc-400"}`} />
                 <span className="font-medium">{ai.available ? "Available" : "Unavailable"}</span>
                 {ai.dev_mode ? (
-                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                  <span className="pill bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                     dev mode
                   </span>
                 ) : null}
@@ -468,24 +689,158 @@ function SettingsContent() {
                   <span className="font-medium">Model:</span> {ai.model}
                 </p>
               ) : null}
-              <p className="text-zinc-600 dark:text-zinc-400">{ai.message}</p>
-              <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-                Only the text you submit for structuring is sent to the configured provider. Task management works without AI.
+              <p className="text-[var(--text-muted)]">{ai.message}</p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                  Provider
+                  <select
+                    value={aiConfig.provider || "ollama"}
+                    onChange={(e) => {
+                      const provider = e.target.value as AIProvider;
+                      setAiConfig({
+                        ...aiConfig,
+                        ...AI_PROVIDER_DEFAULTS[provider],
+                        provider,
+                        api_key_configured: provider === aiConfig.provider && aiConfig.api_key_configured,
+                      });
+                      setAiApiKey("");
+                    }}
+                    className="input h-10 py-1.5"
+                  >
+                    <option value="anthropic">Anthropic Claude</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="openai">OpenAI</option>
+                    <option value="groq">Groq</option>
+                    <option value="ollama">Ollama (local)</option>
+                    <option value="custom">Custom OpenAI-compatible</option>
+                    <option value="mock">Development mock</option>
+                  </select>                </label>
+                <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                  Model
+                  {aiConfig.provider === "custom" ? (
+                    <select
+                      value={openRouterFreeModelOptions.selected}
+                      onChange={(e) => setAiConfig({ ...aiConfig, model: e.target.value })}
+                      className="input h-10 py-1.5"
+                    >
+                      {openRouterFreeModelOptions.options.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label} ({m.id})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      value={aiConfig.model}
+                      onChange={(e) => setAiConfig({ ...aiConfig, model: e.target.value })}
+                      placeholder={
+                        AI_PROVIDER_DEFAULTS[aiConfig.provider || "ollama"].model
+                      }
+                      className="input h-10 py-1.5"
+                    />
+                  )}
+                </label>
+              </div>
+
+              {aiConfig.provider === "ollama" || aiConfig.provider === "custom" || aiConfig.provider === "anthropic" ? (
+                <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                  Base URL
+                  <input
+                    value={aiConfig.base_url}
+                    onChange={(e) => setAiConfig({ ...aiConfig, base_url: e.target.value })}
+                    placeholder={
+                      aiConfig.provider === "ollama" ? "http://127.0.0.1:11434/v1" :
+                      aiConfig.provider === "anthropic" ? "https://api.anthropic.com" :
+                      "https://your-provider.example/v1"
+                    }
+                    className="input h-10 py-1.5"
+                  />
+                </label>
+              ) : null}
+
+              {aiConfig.provider !== "ollama" && aiConfig.provider !== "mock" ? (
+                <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
+                  API key
+                  <input
+                    type="password"
+                    value={aiApiKey}
+                    onChange={(e) => setAiApiKey(e.target.value)}
+                    placeholder={aiConfig.api_key_configured ? "Configured — enter a new key to replace it" : "Paste your API key"}
+                    autoComplete="off"
+                    className="input h-10 py-1.5"
+                  />
+                </label>
+              ) : null}
+
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-[var(--text)]">Use this AI provider</p>
+                  <p className="text-xs text-[var(--text-muted)]">Enable AI for inbox, breakdown, and assistant features.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={aiConfig.enabled}
+                  onClick={() => setAiConfig({ ...aiConfig, enabled: !aiConfig.enabled })}
+                  className={`relative inline-flex h-7 w-13 shrink-0 items-center rounded-full border-2 ${
+                    aiConfig.enabled ? "border-emerald-600 bg-emerald-600" : "border-[var(--border-strong)] bg-[var(--surface-muted)]"
+                  }`}
+                >
+                  <span className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${aiConfig.enabled ? "translate-x-7" : "translate-x-1"}`} />
+                </button>
+              </div>
+
+              {aiError ? <p className="text-xs text-[var(--danger)]">{aiError}</p> : null}
+              {aiNotice ? <p className="text-xs text-[var(--success)]">{aiNotice}</p> : null}
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" disabled={aiSaving} className="btn-primary h-10 px-5">
+                  {aiSaving ? "Saving…" : "Save AI provider"}
+                </button>
+                {aiConfig.provider ? (
+                  <button type="button" disabled={aiSaving} onClick={() => void onRemoveAIConfig()} className="btn-secondary h-10 px-5">
+                    Use backend default
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-xs text-[var(--text-muted)]">
+                API keys are encrypted at rest. Only submitted text is sent to the selected provider.
               </p>
-            </div>
+            </form>
           ) : (
-            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Could not load AI status.</p>
+            <p className="mt-2 text-sm text-[var(--text-muted)]">Could not load AI status.</p>
           )}
         </section>
 
-        <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Account</h2>
-          <button
-            onClick={() => void onLogout()}
-            className="mt-3 h-11 w-full rounded-full border border-zinc-300 font-medium dark:border-zinc-700"
-          >
+        <section className="card flex flex-col gap-3 p-6">
+          <h2 className="section-kicker">Account</h2>
+          <button type="button" onClick={() => void onLogout()} className="btn-secondary w-full">
             Log out
           </button>
+
+          <div className="border-t pt-3">
+            <button
+              type="button"
+              onClick={() => setConfirmDelete((v) => !v)}
+              className="btn-ghost w-full text-xs text-[var(--danger)]"
+            >
+              {confirmDelete ? "Cancel account deletion" : "Delete account and all data"}
+            </button>
+            {confirmDelete ? (
+              <div className="card-muted mt-2 flex flex-col gap-2 p-3.5 text-xs text-[var(--text-muted)]">
+                <p>This permanently deletes your account, tasks, subtasks, reminders, and AI conversation history.</p>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => void onDeleteAccount()}
+                  className="inline-flex h-10 w-full items-center justify-center rounded-full bg-red-600 px-4 text-sm font-medium text-white disabled:opacity-60"
+                >
+                  {deleting ? "Deleting…" : "Yes, permanently delete my account"}
+                </button>
+              </div>
+            ) : null}
+          </div>
         </section>
       </main>
     </div>
@@ -494,7 +849,7 @@ function SettingsContent() {
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<div className="p-4 text-sm text-zinc-500 dark:text-zinc-400">Loading…</div>}>
+    <Suspense fallback={<div className="p-4 text-sm text-[var(--text-muted)]">Loading…</div>}>
       <SettingsContent />
     </Suspense>
   );

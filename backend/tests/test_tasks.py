@@ -75,6 +75,17 @@ def test_task_crud_flow():
     assert r.status_code == 200
     assert r.json()["status"] == "Completed"
 
+    # Un-complete task (undo a mistaken completion)
+    r = client.post(f"/api/v1/tasks/{task_id}/uncomplete", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "To do"
+    assert r.json()["completed_at"] is None
+
+    # Complete again after undoing
+    r = client.post(f"/api/v1/tasks/{task_id}/complete", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "Completed"
+
     # Delete task
     r = client.delete(f"/api/v1/tasks/{task_id}", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 200

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { login } from "@/lib/api";
+import { forgotPassword, login, resetPassword } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -12,64 +12,185 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const [showReset, setShowReset] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetToken, setResetToken] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [resetBusy, setResetBusy] = useState(false);
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      const res = await login({ email, password });
+      await login({ email, password });
       router.push("/dashboard");
-      void res;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed");
       setLoading(false);
     }
   }
 
+  async function onRequestReset(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setResetNotice(null);
+    setResetBusy(true);
+    try {
+      const res = await forgotPassword(resetEmail);
+      if (res.reset_token) {
+        setResetToken(res.reset_token);
+        setResetNotice("Development reset token generated below. Choose your new password.");
+      } else {
+        setResetNotice(res.detail);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not request password reset");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
+  async function onConfirmReset(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setResetNotice(null);
+    setResetBusy(true);
+    try {
+      const res = await resetPassword(resetToken, newPassword);
+      setResetNotice(`${res.detail} You can now log in.`);
+      setShowReset(false);
+      setPassword("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset password");
+    } finally {
+      setResetBusy(false);
+    }
+  }
+
   return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-zinc-50 px-4 py-16 dark:bg-black">
-      <div className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-8 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">Log in to your ADHD Life Organizer.</p>
+    <div className="flex min-h-full flex-col items-center justify-center px-4 py-16">
+      <div className="card w-full max-w-md p-8">
+        <Link href="/" className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">
+          ADHD Life Organizer
+        </Link>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text)]">
+          {showReset ? "Reset password" : "Welcome back"}
+        </h1>
+        <p className="mt-1 text-sm text-[var(--text-muted)]">
+          {showReset
+            ? "Request a reset token and set a new password."
+            : "Log in to your private organizer."}
+        </p>
 
-        <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Email
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Password
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="rounded-lg border border-zinc-300 px-3 py-2 dark:border-zinc-700 dark:bg-zinc-900"
-            />
-          </label>
+        {!showReset ? (
+          <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4">
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]">
+              Email
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="input"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]">
+              Password
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="input"
+              />
+            </label>
 
-          {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+            {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
+            {resetNotice ? <p className="text-sm text-[var(--success)]">{resetNotice}</p> : null}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="h-11 rounded-full bg-zinc-900 font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
-          >
-            {loading ? "Logging in…" : "Log in"}
-          </button>
-        </form>
+            <button type="submit" disabled={loading} className="btn-primary w-full">
+              {loading ? "Logging in…" : "Log in"}
+            </button>
 
-        <p className="mt-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
+            <button
+              type="button"
+              onClick={() => {
+                setShowReset(true);
+                setResetEmail(email);
+                setError(null);
+              }}
+              className="text-center text-xs font-medium text-[var(--text-muted)] hover:text-[var(--accent)]"
+            >
+              Forgot your password?
+            </button>
+          </form>
+        ) : (
+          <div className="mt-6 flex flex-col gap-4">
+            <form onSubmit={onRequestReset} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]">
+                Account email
+                <input
+                  type="email"
+                  required
+                  value={resetEmail}
+                  onChange={(e) => setResetEmail(e.target.value)}
+                  className="input"
+                />
+              </label>
+              <button type="submit" disabled={resetBusy} className="btn-secondary w-full">
+                {resetBusy ? "Requesting…" : "Request reset token"}
+              </button>
+            </form>
+
+            <form onSubmit={onConfirmReset} className="flex flex-col gap-3 border-t pt-4">
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]">
+                Reset token
+                <input
+                  type="text"
+                  required
+                  value={resetToken}
+                  onChange={(e) => setResetToken(e.target.value)}
+                  className="input"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium text-[var(--text)]">
+                New password
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="input"
+                />
+              </label>
+              {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
+              {resetNotice ? <p className="text-sm text-[var(--success)]">{resetNotice}</p> : null}
+              <button type="submit" disabled={resetBusy || !resetToken || newPassword.length < 8} className="btn-primary w-full">
+                Save new password
+              </button>
+            </form>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowReset(false);
+                setError(null);
+              }}
+              className="text-center text-xs font-medium text-[var(--text-muted)] hover:text-[var(--accent)]"
+            >
+              Back to log in
+            </button>
+          </div>
+        )}
+
+        <p className="mt-6 text-center text-sm text-[var(--text-muted)]">
           Don&apos;t have an account?{" "}
-          <Link href="/register" className="font-medium text-zinc-900 underline dark:text-zinc-100">
+          <Link href="/register" className="font-medium text-[var(--accent)] hover:underline">
             Create one
           </Link>
         </p>

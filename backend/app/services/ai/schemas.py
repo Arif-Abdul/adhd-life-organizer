@@ -159,6 +159,15 @@ class AIParseResult(BaseModel):
         return value[:10]
 
 
+class AIBreakdownResult(BaseModel):
+    subtasks: list[AISubtask] = Field(min_length=1)
+
+    @field_validator("subtasks")
+    @classmethod
+    def _limit_subtasks(cls, value: list[AISubtask]) -> list[AISubtask]:
+        return value[:6]
+
+
 class AIHealthStatus(BaseModel):
     available: bool
     provider: str

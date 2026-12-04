@@ -216,10 +216,15 @@ def get_reminder_or_404(db: Session, reminder_id: int, user_id: int) -> TaskRemi
 
 
 def get_due_reminders(db: Session, user_id: int, now: Optional[datetime] = None) -> list[TaskReminder]:
-    """Return pending reminders whose fire time has arrived (for polling/workers)."""
+    """Return pending reminders whose fire time has arrived (for polling/workers).
+
+    Quiet hours are respected: reminders scheduled to fire inside the quiet-hours
+    window are never returned, and become eligible again once the window passes.
+    """
     if now is None:
         now = _now()
-    return (
+    prefs = get_or_create_preferences(db, user_id)
+    reminders = (
         db.execute(
             select(TaskReminder).where(
                 TaskReminder.user_id == user_id,
@@ -230,6 +235,13 @@ def get_due_reminders(db: Session, user_id: int, now: Optional[datetime] = None)
         .scalars()
         .all()
     )
+    if not prefs.quiet_hours_enabled:
+        return reminders
+    return [
+        reminder
+        for reminder in reminders
+        if not _is_in_quiet_hours(reminder.remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end)
+    ]
 
 
 def snooze_reminder(

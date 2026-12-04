@@ -153,6 +153,17 @@ async def complete_task(task_id: int, db: Session = Depends(get_db), user: User 
     return _to_task_read(task)
 
 
+@router.post("/{task_id}/uncomplete", response_model=TaskRead)
+async def uncomplete_task(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> TaskRead:
+    task = _get_owned_task(db, task_id, user.id)
+    task.status = "To do"
+    task.completed_at = None
+    task.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(task)
+    return _to_task_read(task)
+
+
 @router.get("/{task_id}/subtasks", response_model=list[SubtaskRead])
 async def list_subtasks(task_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> list[SubtaskRead]:
     task = _get_owned_task(db, task_id, user.id)

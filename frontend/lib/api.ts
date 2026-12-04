@@ -1,6 +1,10 @@
 const TOKEN_KEY = "adhp_access_token";
 
-export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ??
+  (typeof window !== "undefined" && window.location.hostname === "127.0.0.1"
+    ? "http://127.0.0.1:8000"
+    : "http://localhost:8000");
 
 export interface User {
   id: number;
@@ -87,6 +91,24 @@ export interface AIStatus {
   message: string;
 }
 
+export type AIProvider = "openai" | "anthropic" | "gemini" | "groq" | "ollama" | "custom" | "mock";
+
+export interface AIConfig {
+  provider: AIProvider | "";
+  model: string;
+  base_url: string;
+  api_key_configured: boolean;
+  enabled: boolean;
+}
+
+export interface AIConfigInput {
+  provider: AIProvider;
+  model?: string | null;
+  base_url?: string | null;
+  api_key?: string | null;
+  enabled: boolean;
+}
+
 export interface AIParseResponse {
   provider: string;
   model: string;
@@ -137,6 +159,31 @@ export interface DailyPlan {
   today_tasks: Task[];
   upcoming_deadlines: Task[];
   note: string;
+}
+
+export interface RecoveryPlan {
+  date: string;
+  message: string;
+  overdue_tasks: Task[];
+  fixed_commitments: Task[];
+  flexible_tasks: Task[];
+  recommended_next: Task | null;
+  reason: string;
+}
+
+export interface WeeklySummary {
+  completed_last_7_days: number;
+  open_count: number;
+  postponed_count: number;
+  by_category: Record<string, number>;
+  encouragement: string;
+}
+
+export interface BreakdownResponse {
+  provider: string;
+  model: string;
+  dev_mode: boolean;
+  subtasks: AISubtaskSuggestion[];
 }
 
 export interface CalendarConnection {
@@ -225,11 +272,16 @@ export interface UserPreferencesUpdateInput {
 }
 
 export async function getPreferences(): Promise<UserPreferences> {
-  return request<UserPreferences>("/notifications/preferences");
+  const data = await request<{ preferences: UserPreferences }>("/notifications/preferences");
+  return data.preferences;
 }
 
 export async function updatePreferences(input: UserPreferencesUpdateInput): Promise<UserPreferences> {
-  return request<UserPreferences>("/notifications/preferences", { method: "PATCH", body: JSON.stringify(input) });
+  const data = await request<{ preferences: UserPreferences }>("/notifications/preferences", {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+  return data.preferences;
 }
 
 export async function listReminders(): Promise<Reminder[]> {
@@ -358,7 +410,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-export async function register(input: { email: string; password: string; display_name?: string | null }): Promise<User> {
+export async function register(input: {
+  email: string;
+  password: string;
+  display_name?: string | null;
+  timezone?: string;
+}): Promise<User> {
   const data = await request<User>("/auth/register", { method: "POST", body: JSON.stringify(input) });
   return data;
 }
@@ -379,6 +436,32 @@ export async function logout(): Promise<void> {
 
 export async function me(): Promise<User> {
   return request<User>("/auth/me");
+}
+
+export async function updateMe(input: { display_name?: string | null; timezone?: string }): Promise<User> {
+  return request<User>("/auth/me", { method: "PATCH", body: JSON.stringify(input) });
+}
+
+export async function deleteMe(): Promise<void> {
+  try {
+    await request("/auth/me", { method: "DELETE" });
+  } finally {
+    clearToken();
+  }
+}
+
+export async function forgotPassword(email: string): Promise<{ detail: string; reset_token?: string }> {
+  return request<{ detail: string; reset_token?: string }>("/auth/forgot-password", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<{ detail: string }> {
+  return request<{ detail: string }>("/auth/reset-password", {
+    method: "POST",
+    body: JSON.stringify({ token, new_password: newPassword }),
+  });
 }
 
 export async function listTasks(filters: {
@@ -415,6 +498,10 @@ export async function completeTask(id: number): Promise<Task> {
   return request<Task>(`/tasks/${id}/complete`, { method: "POST" });
 }
 
+export async function uncompleteTask(id: number): Promise<Task> {
+  return request<Task>(`/tasks/${id}/uncomplete`, { method: "POST" });
+}
+
 export async function listSubtasks(taskId: number): Promise<Subtask[]> {
   return request<Subtask[]>(`/tasks/${taskId}/subtasks`);
 }
@@ -439,6 +526,18 @@ export async function deleteSubtask(subtaskId: number): Promise<void> {
 
 export async function getAIStatus(): Promise<AIStatus> {
   return request<AIStatus>("/ai/status");
+}
+
+export async function getAIConfig(): Promise<AIConfig> {
+  return request<AIConfig>("/ai/config");
+}
+
+export async function updateAIConfig(input: AIConfigInput): Promise<AIConfig> {
+  return request<AIConfig>("/ai/config", { method: "PUT", body: JSON.stringify(input) });
+}
+
+export async function deleteAIConfig(): Promise<void> {
+  await request("/ai/config", { method: "DELETE" });
 }
 
 export async function parseInbox(text: string): Promise<AIParseResponse> {
@@ -478,4 +577,20 @@ export async function getRecommendNext(): Promise<{ task: Task | null; reason: s
 
 export async function getDailyPlan(): Promise<DailyPlan> {
   return request<DailyPlan>("/ai/daily-plan");
+}
+
+export async function getRecoveryPlan(): Promise<RecoveryPlan> {
+  return request<RecoveryPlan>("/ai/recovery-plan");
+}
+
+export async function getWeeklySummary(): Promise<WeeklySummary> {
+  return request<WeeklySummary>("/ai/summary");
+}
+
+export async function breakdownTask(input: {
+  task_id?: number;
+  title?: string;
+  description?: string | null;
+}): Promise<BreakdownResponse> {
+  return request<BreakdownResponse>("/ai/breakdown", { method: "POST", body: JSON.stringify(input) });
 }

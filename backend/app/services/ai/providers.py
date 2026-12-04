@@ -17,6 +17,7 @@ import httpx
 from pydantic import ValidationError
 
 from backend.app.services.ai.schemas import (
+    AIBreakdownResult,
     AIChatResult,
     AIParseResult,
     AISubtask,
@@ -99,6 +100,10 @@ def format_tasks_for_prompt(tasks: list[dict]) -> str:
         return "[]"
 
 
+def _chat_system_prompt(tasks: list[dict]) -> str:
+    return CHAT_SYSTEM_PROMPT.replace("{tasks}", format_tasks_for_prompt(tasks))
+
+
 def _chat_messages(system: str, history: list[dict[str, str]], user_message: str) -> list[dict[str, str]]:
     messages: list[dict[str, str]] = [{"role": "system", "content": system}]
     for item in history[-20:]:
@@ -122,6 +127,14 @@ class ProviderResponseError(ProviderError):
     """The provider replied, but with unusable output."""
 
 
+def _http_error_message(status_code: int) -> str:
+    if status_code == 429:
+        return "The AI provider rate limit or quota was reached. Check your provider usage or billing, then try again."
+    if status_code == 503:
+        return "The AI provider is temporarily unavailable. Please try again shortly."
+    return f"The AI provider returned an error (status {status_code})."
+
+
 def extract_json_object(content: str) -> dict:
     """Pull a JSON object out of a model reply, tolerating code fences."""
     text = content.strip()
@@ -142,6 +155,21 @@ def validate_result(content: str) -> AIParseResult:
     return AIParseResult.model_validate(extract_json_object(content))
 
 
+BREAKDOWN_SYSTEM_PROMPT = """You help a person with ADHD break one task into 2 to 6 small, concrete, actionable steps.
+Return ONLY a JSON object with this exact shape:
+{"subtasks": [{"title": string, "estimated_duration_minutes": number|null}]}
+
+Rules:
+- Each step must be specific, short, and easy to start.
+- Never invent deadlines or external facts.
+- Keep estimates realistic (5 to 45 minutes) or null if unclear.
+- Return valid JSON only with no markdown or code fences."""
+
+
+def validate_breakdown_result(content: str) -> AIBreakdownResult:
+    return AIBreakdownResult.model_validate(extract_json_object(content))
+
+
 class BaseAIProvider(ABC):
     name: str = "base"
     model: str = ""
@@ -158,6 +186,10 @@ class BaseAIProvider(ABC):
         tasks: list[dict],
     ) -> AIChatResult:
         """Return a validated reply and optional proposed actions."""
+
+    @abstractmethod
+    async def breakdown_task(self, title: str, description: str | None = None) -> AIBreakdownResult:
+        """Return validated subtask suggestions for one task."""
 
 
 class OpenAICompatibleProvider(BaseAIProvider):
@@ -184,7 +216,6 @@ class OpenAICompatibleProvider(BaseAIProvider):
             "model": self.model,
             "messages": messages,
             "temperature": 0.2,
-            "response_format": {"type": "json_object"},
         }
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
@@ -193,9 +224,7 @@ class OpenAICompatibleProvider(BaseAIProvider):
         except httpx.TimeoutException as exc:
             raise ProviderUnavailable("The AI provider timed out. Please try again.") from exc
         except httpx.HTTPStatusError as exc:
-            raise ProviderUnavailable(
-                f"The AI provider returned an error (status {exc.response.status_code})."
-            ) from exc
+            raise ProviderUnavailable(_http_error_message(exc.response.status_code)) from exc
         except httpx.HTTPError as exc:
             raise ProviderUnavailable("Could not reach the AI provider.") from exc
 
@@ -239,9 +268,115 @@ class OpenAICompatibleProvider(BaseAIProvider):
         history: list[dict[str, str]],
         tasks: list[dict],
     ) -> AIChatResult:
-        system = CHAT_SYSTEM_PROMPT.format(tasks=format_tasks_for_prompt(tasks))
+        system = _chat_system_prompt(tasks)
         messages = _chat_messages(system, history, user_message)
         return await self._validated(messages, validate_chat_result)
+
+    async def breakdown_task(self, title: str, description: str | None = None) -> AIBreakdownResult:
+        prompt = f"Task: {title}"
+        if description and description.strip():
+            prompt += f"\nDetails: {description.strip()}"
+        messages = [
+            {"role": "system", "content": BREAKDOWN_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ]
+        return await self._validated(messages, validate_breakdown_result)
+
+
+class AnthropicProvider(BaseAIProvider):
+    name = "anthropic"
+    model = "claude-sonnet-4-5"
+
+    def __init__(self, *, api_key: str, model: str, base_url: str, timeout_seconds: float) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.base_url = base_url.rstrip("/")
+        self.timeout_seconds = timeout_seconds
+
+    async def _chat(self, system: str, messages: list[dict[str, str]]) -> str:
+        anthropic_messages = [
+            {"role": item["role"], "content": item["content"]}
+            for item in messages
+            if item["role"] in {"user", "assistant"} and item["content"].strip()
+        ]
+        payload = {
+            "model": self.model,
+            "max_tokens": 2048,
+            "temperature": 0.2,
+            "system": system,
+            "messages": anthropic_messages,
+        }
+        headers = {
+            "x-api-key": self.api_key,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                response = await client.post(
+                    f"{self.base_url}/v1/messages",
+                    json=payload,
+                    headers=headers,
+                )
+                response.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise ProviderUnavailable("The AI provider timed out. Please try again.") from exc
+        except httpx.HTTPStatusError as exc:
+            raise ProviderUnavailable(_http_error_message(exc.response.status_code)) from exc
+        except httpx.HTTPError as exc:
+            raise ProviderUnavailable("Could not reach the AI provider.") from exc
+
+        try:
+            body = response.json()
+            content = "".join(
+                block["text"]
+                for block in body["content"]
+                if block.get("type") == "text"
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ProviderResponseError("The AI provider returned an unexpected response.") from exc
+        if not content.strip():
+            raise ProviderResponseError("The AI provider returned an empty response.")
+        return content
+
+    async def _validated(self, system: str, messages: list[dict[str, str]], validator):
+        content = await self._chat(system, messages)
+        try:
+            return validator(content)
+        except (ValueError, ValidationError):
+            pass
+        repair_messages = messages + [
+            {"role": "assistant", "content": content},
+            {"role": "user", "content": REPAIR_INSTRUCTION},
+        ]
+        repaired = await self._chat(system, repair_messages)
+        try:
+            return validator(repaired)
+        except (ValueError, ValidationError) as exc:
+            raise ProviderResponseError("The AI provider returned an invalid response. Please try again.") from exc
+
+    async def parse_inbox(self, text: str) -> AIParseResult:
+        return await self._validated(SYSTEM_PROMPT, [{"role": "user", "content": text}], validate_result)
+
+    async def chat(
+        self,
+        user_message: str,
+        history: list[dict[str, str]],
+        tasks: list[dict],
+    ) -> AIChatResult:
+        system = _chat_system_prompt(tasks)
+        messages = history[-20:] + [{"role": "user", "content": user_message}]
+        return await self._validated(system, messages, validate_chat_result)
+
+    async def breakdown_task(self, title: str, description: str | None = None) -> AIBreakdownResult:
+        prompt = f"Task: {title}"
+        if description and description.strip():
+            prompt += f"\nDetails: {description.strip()}"
+        return await self._validated(
+            BREAKDOWN_SYSTEM_PROMPT,
+            [{"role": "user", "content": prompt}],
+            validate_breakdown_result,
+        )
 
 
 _WEEKDAYS = {
@@ -548,4 +683,11 @@ class MockAIProvider(BaseAIProvider):
             recommended_task_id=recommended_task_id,
             actions=actions,
             needs_confirmation=bool(actions),
+        )
+
+    async def breakdown_task(self, title: str, description: str | None = None) -> AIBreakdownResult:
+        del description
+        steps = _generic_steps(title)
+        return AIBreakdownResult(
+            subtasks=[AISubtask(title=step, estimated_duration_minutes=10) for step in steps]
         )

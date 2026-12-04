@@ -207,3 +207,53 @@ def test_sanitize_actions_drops_tasks_owned_by_another_user():
         assert dropped == 1
     finally:
         session_generator.close()
+
+
+def test_task_breakdown_endpoint_and_ownership():
+    alice = register_and_login()
+    bob = register_and_login()
+
+    task = client.post(
+        "/api/v1/tasks",
+        json={"title": "Prepare portfolio website", "category": "Work", "priority": "High"},
+        headers=auth(alice),
+    ).json()
+
+    r = client.post("/api/v1/ai/breakdown", json={"task_id": task["id"]}, headers=auth(alice))
+    assert r.status_code == 200
+    subtasks = r.json()["subtasks"]
+    assert len(subtasks) >= 2
+
+    # Bob cannot break down Alice's task by id.
+    forbidden = client.post("/api/v1/ai/breakdown", json={"task_id": task["id"]}, headers=auth(bob))
+    assert forbidden.status_code == 404
+
+
+def test_recovery_plan_and_weekly_summary():
+    token = register_and_login()
+    overdue_due = "2020-01-01T12:00:00Z"
+    t1 = client.post(
+        "/api/v1/tasks",
+        json={"title": "Pay utility bill", "priority": "High", "due_at": overdue_due},
+        headers=auth(token),
+    ).json()
+    t2 = client.post(
+        "/api/v1/tasks",
+        json={"title": "Write report", "priority": "Normal"},
+        headers=auth(token),
+    ).json()
+    client.post(f"/api/v1/tasks/{t2['id']}/complete", headers=auth(token))
+
+    recovery = client.get("/api/v1/ai/recovery-plan", headers=auth(token))
+    assert recovery.status_code == 200
+    body = recovery.json()
+    assert len(body["overdue_tasks"]) == 1
+    assert body["overdue_tasks"][0]["id"] == t1["id"]
+    assert body["recommended_next"]["id"] == t1["id"]
+
+    summary = client.get("/api/v1/ai/summary", headers=auth(token))
+    assert summary.status_code == 200
+    s_body = summary.json()
+    assert s_body["completed_last_7_days"] == 1
+    assert s_body["open_count"] == 1
+    assert s_body["by_category"]["Other"] == 1

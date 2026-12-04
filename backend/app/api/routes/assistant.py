@@ -15,14 +15,16 @@ from backend.app.models.task import Task
 from backend.app.models.user import User
 from backend.app.schemas.task import TaskRead
 from backend.app.services.ai.providers import ProviderResponseError, ProviderUnavailable
-from backend.app.services.ai.service import ai_service
+from backend.app.services.ai.service import ai_service, get_user_ai_config
 from backend.app.services.assistant import (
     ACTION_ADAPTER,
     apply_actions,
     daily_plan,
     recommend_next,
+    recovery_plan,
     sanitize_actions,
     task_context,
+    weekly_summary,
 )
 
 router = APIRouter(prefix="/ai", tags=["assistant"])
@@ -87,6 +89,24 @@ class DailyPlanResponse(BaseModel):
     note: str
 
 
+class RecoveryPlanResponse(BaseModel):
+    date: str
+    message: str
+    overdue_tasks: list[TaskRead]
+    fixed_commitments: list[TaskRead]
+    flexible_tasks: list[TaskRead]
+    recommended_next: TaskRead | None
+    reason: str
+
+
+class WeeklySummaryResponse(BaseModel):
+    completed_last_7_days: int
+    open_count: int
+    postponed_count: int
+    by_category: dict[str, int]
+    encouragement: str
+
+
 def _owned_conversation(db: Session, conversation_id: int, user_id: int) -> Conversation:
     conversation = db.get(Conversation, conversation_id)
     if conversation is None or conversation.user_id != user_id:
@@ -138,7 +158,8 @@ async def chat(
 ) -> ChatResponse:
     limiter.check(limiter_key(request))
 
-    health = ai_service.status()
+    config = get_user_ai_config(db, user.id)
+    health = ai_service.status(config)
     if not health.available:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=health.message)
 
@@ -171,7 +192,7 @@ async def chat(
     ]
 
     try:
-        result = await ai_service.chat(payload.message, history, task_context(db, user.id))
+        result = await ai_service.chat(payload.message, history, task_context(db, user.id), config)
     except ProviderUnavailable as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
@@ -280,3 +301,23 @@ async def get_daily_plan(db: Session = Depends(get_db), user: User = Depends(get
         upcoming_deadlines=[TaskRead.model_validate(task) for task in plan["upcoming_deadlines"]],
         note=plan["note"],
     )
+
+
+@router.get("/recovery-plan", response_model=RecoveryPlanResponse)
+async def get_recovery_plan(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> RecoveryPlanResponse:
+    plan = recovery_plan(db, user)
+    return RecoveryPlanResponse(
+        date=plan["date"],
+        message=plan["message"],
+        overdue_tasks=[TaskRead.model_validate(task) for task in plan["overdue_tasks"]],
+        fixed_commitments=[TaskRead.model_validate(task) for task in plan["fixed_commitments"]],
+        flexible_tasks=[TaskRead.model_validate(task) for task in plan["flexible_tasks"]],
+        recommended_next=TaskRead.model_validate(plan["recommended_next"]) if plan["recommended_next"] is not None else None,
+        reason=plan["reason"],
+    )
+
+
+@router.get("/summary", response_model=WeeklySummaryResponse)
+async def get_weekly_summary(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> WeeklySummaryResponse:
+    summary = weekly_summary(db, user)
+    return WeeklySummaryResponse(**summary)

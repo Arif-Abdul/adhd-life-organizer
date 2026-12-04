@@ -45,7 +45,7 @@ AI_API_KEY=
 AI_MODEL=
 AI_BASE_URL=
 OLLAMA_BASE_URL=http://127.0.0.1:11434/v1
-AI_TIMEOUT_SECONDS=30
+AI_TIMEOUT_SECONDS=120
 
 # Google Calendar (optional). Create OAuth credentials in Google Cloud Console and
 # add the authorized redirect URI: https://your-domain/api/v1/calendar/google/callback

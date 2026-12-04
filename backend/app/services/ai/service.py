@@ -2,25 +2,58 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from urllib.parse import urlsplit, urlunsplit
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from backend.app.core.config import settings
+from backend.app.core.crypto import SecretDecryptionError, decrypt_secret
+from backend.app.models.ai_config import UserAIConfig
 from backend.app.services.ai.providers import (
+    AnthropicProvider,
     BaseAIProvider,
     MockAIProvider,
     OpenAICompatibleProvider,
     ProviderUnavailable,
 )
-from backend.app.services.ai.schemas import AIHealthStatus, AIParseResult, AIChatResult
+from backend.app.services.ai.schemas import AIBreakdownResult, AIChatResult, AIHealthStatus, AIParseResult
 
 PROVIDER_DEFAULTS: dict[str, tuple[str, str]] = {
     # provider: (base_url, default_model)
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
     "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.8-flash"),
+    "anthropic": ("https://api.anthropic.com", "claude-sonnet-4-5"),
     "ollama": ("http://127.0.0.1:11434/v1", "llama3.1"),
 }
 
 HOSTED_PROVIDERS = {"openai", "groq", "gemini"}
 LOCAL_PROVIDERS = {"ollama"}
+
+
+@dataclass(frozen=True)
+class AIProviderConfig:
+    provider: str
+    model: str = ""
+    base_url: str = ""
+    api_key: str = ""
+    enabled: bool = True
+
+
+def _normalize_ollama_base_url(base_url: str) -> str:
+    parts = urlsplit(base_url.strip().rstrip("/"))
+    if parts.scheme and parts.netloc and not parts.path:
+        return urlunsplit((parts.scheme, parts.netloc, "/v1", parts.query, parts.fragment))
+    return base_url.strip().rstrip("/")
+
+
+def effective_ai_model(provider: str, model: str | None) -> str:
+    selected = (model or "").strip()
+    if provider == "gemini" and selected.lower() == "gemini":
+        selected = ""
+    return selected or PROVIDER_DEFAULTS.get(provider, ("", ""))[1]
 
 
 def _provider_name() -> str:
@@ -31,8 +64,28 @@ def _is_dev() -> bool:
     return settings.environment.strip().lower() in {"development", "dev", "local", "test"}
 
 
-def status() -> AIHealthStatus:
-    provider = _provider_name()
+def status(config: AIProviderConfig | None = None) -> AIHealthStatus:
+    if config is None:
+        provider = _provider_name()
+        model = settings.ai_model
+        base_url = settings.ai_base_url
+        api_key = settings.ai_api_key
+        enabled = True
+    else:
+        provider = config.provider.strip().lower()
+        model = config.model
+        base_url = config.base_url
+        api_key = config.api_key
+        enabled = config.enabled
+
+    if not enabled:
+        return AIHealthStatus(
+            available=False,
+            provider=provider,
+            model=model,
+            dev_mode=False,
+            message="AI is disabled for this account.",
+        )
     if not provider:
         return AIHealthStatus(
             available=False,
@@ -57,22 +110,22 @@ def status() -> AIHealthStatus:
             dev_mode=True,
             message="Development mode: suggestions come from a local rule-based parser, not a hosted model.",
         )
-    if provider in HOSTED_PROVIDERS and not settings.ai_api_key.strip():
+    if provider in HOSTED_PROVIDERS | {"anthropic"} and not api_key.strip():
         return AIHealthStatus(
             available=False,
             provider=provider,
-            model=settings.ai_model or PROVIDER_DEFAULTS[provider][1],
+            model=effective_ai_model(provider, model),
             dev_mode=False,
-            message=f"AI_API_KEY is required for the {provider} provider.",
+            message=f"An API key is required for the {provider} provider.",
         )
     if provider == "custom":
-        if not settings.ai_base_url.strip() or not settings.ai_model.strip():
+        if not base_url.strip() or not model.strip():
             return AIHealthStatus(
                 available=False,
                 provider=provider,
-                model=settings.ai_model,
+                model=model,
                 dev_mode=False,
-                message="Custom AI providers require AI_BASE_URL and AI_MODEL.",
+                message="Custom AI providers require a base URL and model.",
             )
         return AIHealthStatus(
             available=True,
@@ -90,18 +143,20 @@ def status() -> AIHealthStatus:
             message=f"Unknown AI_PROVIDER '{provider}'.",
         )
 
-    base_url, default_model = PROVIDER_DEFAULTS[provider]
+    _, default_model = PROVIDER_DEFAULTS[provider]
+    if provider == "ollama":
+        base_url = base_url if not base_url else (base_url)
     return AIHealthStatus(
         available=True,
         provider=provider,
-        model=settings.ai_model or default_model,
+        model=effective_ai_model(provider, model),
         dev_mode=False,
         message=f"AI suggestions are enabled with the {provider} provider.",
     )
 
 
-def _build_provider() -> BaseAIProvider:
-    health = status()
+def _build_provider(config: AIProviderConfig | None = None) -> BaseAIProvider:
+    health = status(config)
     if not health.available:
         raise ProviderUnavailable(health.message)
 
@@ -109,31 +164,73 @@ def _build_provider() -> BaseAIProvider:
     if provider == "mock":
         return MockAIProvider()
 
-    if provider == "custom":
-        base_url = settings.ai_base_url.strip()
-        model = settings.ai_model.strip()
+    if config is None:
+        api_key = settings.ai_api_key.strip()
+        base_url_override = settings.ai_base_url.strip()
+        model_override = settings.ai_model.strip()
     else:
+        api_key = config.api_key.strip()
+        base_url_override = config.base_url.strip()
+        model_override = config.model.strip()
+
+    if provider == "custom":
+        base_url = base_url_override
+        model = model_override
+    elif provider == "anthropic":
         base_url, default_model = PROVIDER_DEFAULTS[provider]
-        base_url = settings.ai_base_url.strip() or (settings.ollama_base_url if provider == "ollama" else base_url)
-        model = settings.ai_model or default_model
+        base_url = base_url_override or base_url
+        model = model_override or default_model
+        return AnthropicProvider(
+            api_key=api_key,
+            base_url=base_url,
+            model=model,
+            timeout_seconds=max(1.0, min(settings.ai_timeout_seconds, 120.0)),
+        )
+    else:
+        base_url, _ = PROVIDER_DEFAULTS[provider]
+        if provider == "ollama":
+            base_url = base_url_override or settings.ollama_base_url
+            base_url = _normalize_ollama_base_url(base_url)
+        model = effective_ai_model(provider, model_override)
 
     return OpenAICompatibleProvider(
         name=provider,
         base_url=base_url,
-        api_key=settings.ai_api_key.strip(),
+        api_key=api_key,
         model=model,
         timeout_seconds=max(1.0, min(settings.ai_timeout_seconds, 120.0)),
+    )
+
+
+def get_user_ai_config(db: Session, user_id: int) -> AIProviderConfig | None:
+    row = db.execute(
+        select(UserAIConfig).where(UserAIConfig.user_id == user_id)
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    api_key = ""
+    if row.encrypted_api_key:
+        try:
+            api_key = decrypt_secret(row.encrypted_api_key)
+        except SecretDecryptionError:
+            api_key = ""
+    return AIProviderConfig(
+        provider=row.provider,
+        model=row.model or "",
+        base_url=row.base_url or "",
+        api_key=api_key,
+        enabled=row.enabled,
     )
 
 
 class AIService:
     """Single entry point used by API routes and future assistant features."""
 
-    def status(self) -> AIHealthStatus:
-        return status()
+    def status(self, config: AIProviderConfig | None = None) -> AIHealthStatus:
+        return status(config)
 
-    async def parse_inbox(self, text: str) -> AIParseResult:
-        provider = _build_provider()
+    async def parse_inbox(self, text: str, config: AIProviderConfig | None = None) -> AIParseResult:
+        provider = _build_provider(config)
         return await provider.parse_inbox(text)
 
     async def chat(
@@ -141,9 +238,19 @@ class AIService:
         user_message: str,
         history: list[dict[str, str]],
         tasks: list[dict],
+        config: AIProviderConfig | None = None,
     ) -> AIChatResult:
-        provider = _build_provider()
+        provider = _build_provider(config)
         return await provider.chat(user_message, history, tasks)
+
+    async def breakdown_task(
+        self,
+        title: str,
+        description: str | None = None,
+        config: AIProviderConfig | None = None,
+    ) -> AIBreakdownResult:
+        provider = _build_provider(config)
+        return await provider.breakdown_task(title, description)
 
 
 ai_service = AIService()

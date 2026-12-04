@@ -111,3 +111,20 @@ test("login works after logging out and rejects a wrong password", async ({ page
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Your next step" })).toBeVisible();
 });
+
+test("focus mode, recovery mode, and settings profile update work cleanly", async ({ page }, testInfo) => {
+  await register(page);
+
+  await visibleNav(page, testInfo.project.name).getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  await page.getByLabel("Display name", { exact: true }).fill("Sam");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.getByText("Profile saved.")).toBeVisible();
+
+  await page.goto("/focus");
+  await expect(page.getByText("Focus Mode")).toBeVisible();
+
+  await page.goto("/recovery");
+  await expect(page.getByRole("heading", { name: "Make a simpler plan" })).toBeVisible();
+});

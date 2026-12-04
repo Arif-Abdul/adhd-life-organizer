@@ -14,7 +14,8 @@ turn them into realistic tasks, and always have one clear next step.
 - Milestone 7 — Testing and MVP Release: complete
 - Milestone 8 - Google Calendar: backend wiring and scheduling UI complete (live Google OAuth pending real credentials)
 - Milestone 9 - Notifications: complete (quiet hours, preferences, reminders, gentle actions)
-- Next: Milestone 10 - Voice and Advanced Features
+- Milestone 10 - Voice, Focus Mode, Recovery Mode & UI Completion: complete (Focus Mode `/focus`, Recovery Mode `/recovery`, Web Speech API voice input/read-aloud, AI task breakdown, profile/timezone/account deletion, unified calm UI across all screens)
+- Future: Milestone 11 - Native Android client (Kotlin) using the same `/api/v1` backend
 
 ## Tech stack
 
@@ -88,7 +89,7 @@ structuring controls are hidden or clearly marked as unavailable.
 | `AI_MODEL` | Override the provider's default model |
 | `AI_BASE_URL` | Base URL for a custom OpenAI-compatible provider |
 | `OLLAMA_BASE_URL` | Ollama OpenAI-compatible base URL (default `http://127.0.0.1:11434/v1`) |
-| `AI_TIMEOUT_SECONDS` | Request timeout (default 30) |
+| `AI_TIMEOUT_SECONDS` | Request timeout in seconds (default 120, maximum 120) |
 
 ### Development mock mode
 

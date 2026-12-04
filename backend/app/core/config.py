@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     ai_model: str = ""
     ai_base_url: str = ""
     ollama_base_url: str = "http://127.0.0.1:11434/v1"
-    ai_timeout_seconds: float = 30.0
+    ai_timeout_seconds: float = 120.0
 
     model_config = {"env_file": (".env", "backend/.env")}
 

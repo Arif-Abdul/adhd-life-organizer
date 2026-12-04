@@ -17,6 +17,8 @@ Base path: `/api/v1`. JSON in, JSON out. Protected endpoints require
 | POST | `/auth/login` | Verify credentials. Returns user + access token; sets auth cookie. |
 | POST | `/auth/logout` | Clear the auth cookie. |
 | GET | `/auth/me` | Current user profile. |
+| PATCH | `/auth/me` | Update `display_name` and/or `timezone` (IANA timezone validated). |
+| DELETE | `/auth/me` | Permanently delete the user account and all owned data. |
 | POST | `/auth/forgot-password` | Start a reset (no email delivery yet). |
 | POST | `/auth/reset-password` | Consume a reset token and set a new password. |
 
@@ -53,6 +55,7 @@ Categories: `Work`, `Personal`, `Education`, `Health`, `Household`, `Financial`,
 | --- | --- | --- |
 | GET | `/ai/status` | Availability, provider, model, dev-mode flag, message. |
 | POST | `/ai/parse-inbox` | Validate and structure raw text into task suggestions. Nothing is saved. |
+| POST | `/ai/breakdown` | Suggest 2–6 small actionable subtasks for an owned task (`task_id`) or title. |
 
 `POST /ai/parse-inbox` request:
 
@@ -122,7 +125,9 @@ are applied only after an explicit confirmation call.
 | POST | `/ai/messages/{id}/apply` | Apply that assistant message's pending actions. |
 | POST | `/ai/messages/{id}/dismiss` | Dismiss pending actions without changes. |
 | GET | `/ai/recommend-next` | Deterministic next-action recommendation. |
-| GET | `/ai/daily-plan` | Focus task, today's tasks, upcoming deadlines, note. |
+| GET | `/ai/daily-plan` | Focus task, today's tasks, upcoming deadlines, note (user timezone-aware). |
+| GET | `/ai/recovery-plan` | Overdue tasks, fixed commitments, flexible tasks, and one gentle next step. |
+| GET | `/ai/summary` | Encouraging 7-day completion summary by category. |
 
 `POST /ai/chat` request:
 

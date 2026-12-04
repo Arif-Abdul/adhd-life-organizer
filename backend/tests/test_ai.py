@@ -11,8 +11,19 @@ from fastapi.testclient import TestClient
 from backend.app.api.deps import get_current_user
 from backend.app.core.config import settings
 from backend.app.main import app
-from backend.app.services.ai.providers import OpenAICompatibleProvider, extract_json_object, validate_result
+from backend.app.services.ai.providers import (
+    OpenAICompatibleProvider,
+    _http_error_message,
+    _chat_system_prompt,
+    extract_json_object,
+    validate_result,
+)
 from backend.app.services.ai.schemas import AIParseResult, AITask
+from backend.app.services.ai.service import (
+    AIProviderConfig,
+    _build_provider,
+    _normalize_ollama_base_url,
+)
 
 client = TestClient(app)
 
@@ -126,6 +137,39 @@ def test_extract_json_object_handles_code_fences():
 def test_extract_json_object_rejects_non_json():
     with pytest.raises(ValueError):
         extract_json_object("I could not do that")
+
+
+def test_chat_system_prompt_preserves_json_example_and_includes_tasks():
+    prompt = _chat_system_prompt([{"id": 7, "title": "Buy milk"}])
+
+    assert '{"reply": string' in prompt
+    assert '"id": 7' in prompt
+    assert '"title": "Buy milk"' in prompt
+
+
+def test_ollama_base_url_adds_v1_only_when_missing():
+    assert _normalize_ollama_base_url("http://127.0.0.1:1234") == "http://127.0.0.1:1234/v1"
+    assert _normalize_ollama_base_url("http://127.0.0.1:11434/v1") == "http://127.0.0.1:11434/v1"
+
+
+def test_provider_rate_limit_error_explains_quota():
+    assert "rate limit or quota" in _http_error_message(429)
+    assert _http_error_message(503) == "The AI provider is temporarily unavailable. Please try again shortly."
+    assert _http_error_message(500) == "The AI provider returned an error (status 500)."
+
+
+def test_gemini_uses_google_endpoint_and_default_for_generic_model_alias():
+    provider = _build_provider(
+        AIProviderConfig(
+            provider="gemini",
+            model="gemini",
+            base_url="http://127.0.0.1:1234",
+            api_key="test-key",
+        )
+    )
+
+    assert provider.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert provider.model == "gemini-3.8-flash"
 
 
 def test_provider_retries_once_on_invalid_output(monkeypatch):

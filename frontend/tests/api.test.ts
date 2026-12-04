@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, clearToken, getToken, listTasks, login, setToken } from "@/lib/api";
+import {
+  ApiError,
+  breakdownTask,
+  clearToken,
+  deleteMe,
+  getRecoveryPlan,
+  getToken,
+  getWeeklySummary,
+  listTasks,
+  login,
+  setToken,
+  updateMe,
+} from "@/lib/api";
 
 const task = {
   id: 1,
@@ -108,5 +120,37 @@ describe("api client", () => {
       message: "Invalid credentials",
     });
     expect(getToken()).toBe("existing-token");
+  });
+
+  it("updates profile and clears token on account deletion", async () => {
+    setToken("active-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ id: 1, email: "a@example.com", display_name: "Alex", timezone: "Asia/Kolkata", created_at: "2026-12-03T00:00:00Z", updated_at: null }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Account deleted" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const updated = await updateMe({ display_name: "Alex", timezone: "Asia/Kolkata" });
+    expect(updated.timezone).toBe("Asia/Kolkata");
+
+    await deleteMe();
+    expect(getToken()).toBeNull();
+  });
+
+  it("fetches recovery plan, weekly summary, and task breakdown", async () => {
+    setToken("active-token");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ date: "2026-12-04", message: "Calm", overdue_tasks: [], fixed_commitments: [], flexible_tasks: [], recommended_next: null, reason: "" }))
+      .mockResolvedValueOnce(jsonResponse({ completed_last_7_days: 2, open_count: 1, postponed_count: 0, by_category: { Work: 2 }, encouragement: "Nice" }))
+      .mockResolvedValueOnce(jsonResponse({ provider: "mock", model: "rule-based-dev", dev_mode: true, subtasks: [{ title: "Step 1", estimated_duration_minutes: 10 }] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const rec = await getRecoveryPlan();
+    expect(rec.message).toBe("Calm");
+    const sum = await getWeeklySummary();
+    expect(sum.completed_last_7_days).toBe(2);
+    const bd = await breakdownTask({ task_id: 1 });
+    expect(bd.subtasks[0].title).toBe("Step 1");
   });
 });

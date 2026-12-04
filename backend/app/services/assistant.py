@@ -7,6 +7,7 @@ authenticated user's records before anything is written.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import TypeAdapter
 from sqlalchemy import select
@@ -208,10 +209,19 @@ def recommend_next(db: Session, user: User) -> tuple[Task | None, str]:
     return task, "Suggested because it is " + ", ".join(reason_parts) + "."
 
 
+def _user_zone(user: User) -> ZoneInfo:
+    try:
+        return ZoneInfo(user.timezone or "UTC")
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        return ZoneInfo("UTC")
+
+
 def daily_plan(db: Session, user: User) -> dict:
-    now = datetime.now(timezone.utc)
-    today_end = now.replace(hour=23, minute=59, second=59, microsecond=0)
-    week_end = today_end + timedelta(days=7)
+    tz = _user_zone(user)
+    local_now = datetime.now(tz)
+    today_end_local = local_now.replace(hour=23, minute=59, second=59, microsecond=999999)
+    today_end = today_end_local.astimezone(timezone.utc)
+    week_end = (today_end_local + timedelta(days=7)).astimezone(timezone.utc)
     ranked = rank_open_tasks(open_tasks(db, user.id))
 
     focus, reason = recommend_next(db, user)
@@ -229,10 +239,91 @@ def daily_plan(db: Session, user: User) -> dict:
     upcoming.sort(key=lambda task: _aware(task.due_at) or datetime.max.replace(tzinfo=timezone.utc))
 
     return {
-        "date": now.date().isoformat(),
+        "date": local_now.date().isoformat(),
         "focus_task": focus,
         "reason": reason,
         "today_tasks": today_tasks,
         "upcoming_deadlines": upcoming,
         "note": "One small step is enough. You can change the plan at any time.",
+    }
+
+
+def recovery_plan(db: Session, user: User) -> dict:
+    """Build a calm, non-judgmental reorganization snapshot when tasks fall behind."""
+    tz = _user_zone(user)
+    local_now = datetime.now(tz)
+    now_utc = local_now.astimezone(timezone.utc)
+    today_end_utc = local_now.replace(hour=23, minute=59, second=59, microsecond=999999).astimezone(timezone.utc)
+    ranked = rank_open_tasks(open_tasks(db, user.id))
+
+    overdue = [
+        task
+        for task in ranked
+        if _aware(task.due_at) is not None and _aware(task.due_at) < now_utc and task.status != "Postponed"
+    ]
+    fixed_commitments = [
+        task
+        for task in ranked
+        if task.scheduled_start is not None and _aware(task.scheduled_start) <= today_end_utc
+    ]
+    flexible = [
+        task
+        for task in ranked
+        if task not in overdue and task not in fixed_commitments
+    ]
+    next_step, reason = recommend_next(db, user)
+
+    if overdue:
+        message = (
+            f"Plans shift — you have {len(overdue)} overdue item{'s' if len(overdue) != 1 else ''}. "
+            "Let's pick one tiny step now and gently move or postpone the rest."
+        )
+    else:
+        message = "You're caught up on due dates. Pick one small step whenever you're ready."
+
+    return {
+        "date": local_now.date().isoformat(),
+        "message": message,
+        "overdue_tasks": overdue,
+        "fixed_commitments": fixed_commitments,
+        "flexible_tasks": flexible[:8],
+        "recommended_next": next_step,
+        "reason": reason,
+    }
+
+
+def weekly_summary(db: Session, user: User) -> dict:
+    """Return an encouraging 7-day completion summary without punitive streaks."""
+    tz = _user_zone(user)
+    local_now = datetime.now(tz)
+    week_ago_utc = (local_now - timedelta(days=7)).astimezone(timezone.utc)
+
+    all_tasks = db.execute(select(Task).where(Task.user_id == user.id)).scalars().all()
+    completed_recent = [
+        task
+        for task in all_tasks
+        if task.status == "Completed"
+        and _aware(task.completed_at or task.updated_at or task.created_at) >= week_ago_utc
+    ]
+    open_list = [task for task in all_tasks if task.status not in {"Completed", "Archived"}]
+    postponed_count = sum(1 for task in all_tasks if task.status == "Postponed")
+
+    by_category: dict[str, int] = {}
+    for task in completed_recent:
+        by_category[task.category] = by_category.get(task.category, 0) + 1
+
+    count = len(completed_recent)
+    if count == 0:
+        encouragement = "Every week looks different. One tiny completed step counts just as much as a big one."
+    elif count < 5:
+        encouragement = f"You finished {count} task{'s' if count != 1 else ''} this week — steady, calm progress."
+    else:
+        encouragement = f"You wrapped up {count} tasks over the last 7 days. Remember to pace yourself and rest too."
+
+    return {
+        "completed_last_7_days": count,
+        "open_count": len(open_list),
+        "postponed_count": postponed_count,
+        "by_category": by_category,
+        "encouragement": encouragement,
     }

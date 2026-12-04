@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import AppNav from "@/components/AppNav";
+import VoiceCaptureButton from "@/components/VoiceCaptureButton";
 import {
   ApiError,
   applyAssistantActions,
+  deleteConversation,
   dismissAssistantActions,
   getAIStatus,
   getConversation,
@@ -24,15 +27,26 @@ const suggestedPrompts = [
   "What am I forgetting?",
 ];
 
-export default function AIAssistantPage() {
+function speakText(text: string) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  window.speechSynthesis.speak(utterance);
+}
+
+function AIAssistantContent() {
+  const searchParams = useSearchParams();
+  const initialPrompt = searchParams.get("prompt") ?? "";
+
   const [status, setStatus] = useState<AIStatus | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(initialPrompt);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [busyMessageId, setBusyMessageId] = useState<number | null>(null);
+  const [readAloud, setReadAloud] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -58,7 +72,7 @@ export default function AIAssistantPage() {
         if (cancelled) return;
         setStatus(ai);
         setConversations(list);
-        if (list.length > 0) {
+        if (list.length > 0 && !initialPrompt) {
           await loadConversation(list[0].id);
         }
       } catch (err) {
@@ -73,7 +87,7 @@ export default function AIAssistantPage() {
     return () => {
       cancelled = true;
     };
-  }, [loadConversation]);
+  }, [loadConversation, initialPrompt]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -94,6 +108,9 @@ export default function AIAssistantPage() {
         const rest = prev.filter((c) => c.id !== result.conversation.id);
         return [result.conversation, ...rest];
       });
+      if (readAloud) {
+        speakText(result.assistant_message.content);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "The assistant could not reply");
       setInput(trimmed);
@@ -137,6 +154,22 @@ export default function AIAssistantPage() {
     }
   }
 
+  async function onDeleteCurrentConversation() {
+    if (!conversationId) return;
+    try {
+      await deleteConversation(conversationId);
+      const remaining = conversations.filter((c) => c.id !== conversationId);
+      setConversations(remaining);
+      if (remaining.length > 0) {
+        await loadConversation(remaining[0].id);
+      } else {
+        startNew();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete conversation");
+    }
+  }
+
   function startNew() {
     setConversationId(null);
     setMessages([]);
@@ -149,18 +182,36 @@ export default function AIAssistantPage() {
   return (
     <div className="flex min-h-[calc(100vh-64px)] flex-col pb-24 md:pb-8">
       <AppNav />
-      <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3">
+
+      <main className="app-shell flex flex-1 flex-col gap-3 py-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="text-base font-semibold tracking-tight">AI Assistant</span>
+            <div>
+              <span className="section-kicker text-[var(--accent)]">Assistant</span>
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--text)]">AI Organizer</h1>
+            </div>
             {status?.dev_mode ? (
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+              <span className="pill bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                 dev mode
               </span>
             ) : null}
           </div>
+
           {status?.available ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (readAloud && typeof window !== "undefined" && "speechSynthesis" in window) {
+                    window.speechSynthesis.cancel();
+                  }
+                  setReadAloud((v) => !v);
+                }}
+                aria-pressed={readAloud}
+                className={`btn-secondary h-8 px-3 text-xs ${readAloud ? "border-[var(--accent)] text-[var(--accent-ink)]" : ""}`}
+              >
+                {readAloud ? "Voice on" : "Read aloud"}
+              </button>
               <select
                 value={conversationId ?? ""}
                 onChange={(e) => {
@@ -168,7 +219,7 @@ export default function AIAssistantPage() {
                   if (!value) startNew();
                   else void loadConversation(Number(value));
                 }}
-                className="h-8 max-w-40 rounded-lg border border-zinc-300 bg-white px-2 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                className="input h-8 max-w-44 py-0.5 text-xs"
               >
                 <option value="">New conversation</option>
                 {conversations.map((conversation) => (
@@ -177,32 +228,31 @@ export default function AIAssistantPage() {
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={startNew}
-                className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-medium dark:border-zinc-700"
-              >
+              <button type="button" onClick={startNew} className="btn-secondary h-8 px-3 text-xs">
                 New
               </button>
+              {conversationId ? (
+                <button type="button" onClick={() => void onDeleteCurrentConversation()} className="btn-ghost h-8 px-2.5 text-xs">
+                  Delete
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>
-      </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 px-4 py-4">
         {unavailable ? (
-          <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-            <h1 className="text-lg font-semibold tracking-tight">The assistant is not configured</h1>
-            <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{status?.message}</p>
-            <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+          <section className="card p-6">
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--text)]">The assistant is not configured</h2>
+            <p className="mt-2 text-sm text-[var(--text-muted)]">{status?.message}</p>
+            <p className="mt-3 text-sm text-[var(--text-muted)]">
               Task management and the inbox still work. Configure a provider in the backend environment to enable
               conversation.
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
-              <Link href="/tasks" className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900">
+              <Link href="/tasks" className="btn-primary h-10 px-4">
                 Go to tasks
               </Link>
-              <Link href="/settings" className="rounded-full border border-zinc-300 px-4 py-2 text-sm font-medium dark:border-zinc-700">
+              <Link href="/settings" className="btn-secondary h-10 px-4">
                 AI settings
               </Link>
             </div>
@@ -210,19 +260,19 @@ export default function AIAssistantPage() {
         ) : (
           <>
             {status?.dev_mode ? (
-              <p className="rounded-xl bg-amber-50 px-4 py-2 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+              <p className="rounded-xl bg-amber-50 px-4 py-2 text-xs text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
                 Development mode: replies come from a local rule-based assistant. No data leaves this machine.
               </p>
             ) : null}
-            {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
-            {notice ? <p className="text-sm text-emerald-600 dark:text-emerald-400">{notice}</p> : null}
+            {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
+            {notice ? <p className="text-sm text-[var(--success)]">{notice}</p> : null}
 
-            <div className="flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="card flex min-h-64 flex-1 flex-col gap-3 overflow-y-auto p-4">
               {loading ? (
-                <p className="text-sm text-zinc-500 dark:text-zinc-400">Loading conversation…</p>
+                <p className="text-sm text-[var(--text-muted)]">Loading conversation…</p>
               ) : messages.length === 0 ? (
                 <div className="flex flex-col gap-3">
-                  <p className="text-sm text-zinc-600 dark:text-zinc-400">
+                  <p className="text-sm text-[var(--text-muted)]">
                     Ask about your tasks, what to do next, or how to make something smaller. Proposed changes always
                     wait for your confirmation.
                   </p>
@@ -232,7 +282,7 @@ export default function AIAssistantPage() {
                         key={prompt}
                         type="button"
                         onClick={() => void send(prompt)}
-                        className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+                        className="btn-secondary h-8 px-3 text-xs"
                       >
                         {prompt}
                       </button>
@@ -251,7 +301,7 @@ export default function AIAssistantPage() {
                 ))
               )}
 
-              {sending ? <p className="text-sm text-zinc-500 dark:text-zinc-400">Thinking…</p> : null}
+              {sending ? <p className="text-sm text-[var(--text-muted)]">Thinking…</p> : null}
               <div ref={bottomRef} />
             </div>
 
@@ -263,7 +313,7 @@ export default function AIAssistantPage() {
                     type="button"
                     onClick={() => void send(prompt)}
                     disabled={sending}
-                    className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-300"
+                    className="btn-secondary h-8 px-3 text-xs"
                   >
                     {prompt}
                   </button>
@@ -272,7 +322,7 @@ export default function AIAssistantPage() {
             ) : null}
 
             <form
-              className="flex gap-2"
+              className="flex flex-wrap items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 void send(input);
@@ -282,13 +332,13 @@ export default function AIAssistantPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Ask your organizer…"
-                className="h-11 flex-1 rounded-full border border-zinc-300 px-4 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                className="input h-11 min-w-48 flex-1 rounded-full px-4"
               />
-              <button
-                type="submit"
-                disabled={sending || !input.trim()}
-                className="h-11 rounded-full bg-zinc-900 px-4 font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
-              >
+              <VoiceCaptureButton
+                onTranscript={(spoken) => setInput((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
+                disabled={sending}
+              />
+              <button type="submit" disabled={sending || !input.trim()} className="btn-primary px-5">
                 Send
               </button>
             </form>
@@ -296,6 +346,14 @@ export default function AIAssistantPage() {
         )}
       </main>
     </div>
+  );
+}
+
+export default function AIAssistantPage() {
+  return (
+    <Suspense fallback={<div className="p-4 text-sm text-[var(--text-muted)]">Loading…</div>}>
+      <AIAssistantContent />
+    </Suspense>
   );
 }
 
@@ -313,7 +371,10 @@ function MessageBubble({
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl bg-zinc-900 px-4 py-2 text-sm text-white dark:bg-zinc-100 dark:text-zinc-900">
+        <div
+          className="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm text-white"
+          style={{ background: "linear-gradient(135deg, var(--accent), var(--purple))" }}
+        >
           <p className="whitespace-pre-wrap">{message.content}</p>
         </div>
       </div>
@@ -323,7 +384,7 @@ function MessageBubble({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex justify-start">
-        <div className="max-w-[85%] rounded-2xl bg-zinc-100 px-4 py-2 text-sm text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100">
+        <div className="card-muted max-w-[85%] rounded-2xl px-4 py-2.5 text-sm text-[var(--text)]">
           <p className="whitespace-pre-wrap">{message.content}</p>
         </div>
       </div>
@@ -363,33 +424,21 @@ function ActionsCard({
   const pending = message.actions_status === "pending";
 
   return (
-    <div className="ml-0 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900 dark:bg-indigo-950/30 md:ml-8">
-      <p className="text-xs font-medium uppercase tracking-wide text-indigo-700 dark:text-indigo-300">
+    <div className="ml-0 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/50 p-3.5 md:ml-8">
+      <p className="section-kicker text-[var(--accent-ink)]">
         {message.actions_status === "applied" ? "Applied changes" : message.actions_status === "dismissed" ? "Dismissed" : "Proposed changes"}
       </p>
-      <ul className="mt-2 flex flex-col gap-1 text-sm">
+      <ul className="mt-2 flex flex-col gap-1 text-sm text-[var(--text)]">
         {(message.actions ?? []).map((action, index) => (
-          <li key={`${action.type}-${action.task_id ?? index}-${index}`} className="text-zinc-700 dark:text-zinc-300">
-            {actionLabel(action)}
-          </li>
+          <li key={`${action.type}-${action.task_id ?? index}-${index}`}>{actionLabel(action)}</li>
         ))}
       </ul>
       {pending ? (
         <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void onApply(message)}
-            disabled={busy}
-            className="rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-60"
-          >
+          <button type="button" onClick={() => void onApply(message)} disabled={busy} className="btn-primary h-8 px-4 text-xs">
             {busy ? "Working…" : "Apply"}
           </button>
-          <button
-            type="button"
-            onClick={() => void onDismiss(message)}
-            disabled={busy}
-            className="rounded-full border border-indigo-300 px-4 py-1.5 text-xs font-medium text-indigo-700 disabled:opacity-60 dark:border-indigo-800 dark:text-indigo-300"
-          >
+          <button type="button" onClick={() => void onDismiss(message)} disabled={busy} className="btn-secondary h-8 px-4 text-xs">
             Dismiss
           </button>
         </div>

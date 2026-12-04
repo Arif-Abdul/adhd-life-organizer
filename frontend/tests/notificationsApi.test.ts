@@ -28,15 +28,15 @@ describe("notifications api client", () => {
 
   it("gets and updates preferences", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse({}))
-      .mockResolvedValueOnce(jsonResponse({ quiet_hours_enabled: true }));
+      .mockResolvedValueOnce(jsonResponse({ preferences: { quiet_hours_enabled: false, push_notifications_enabled: false } }))
+      .mockResolvedValueOnce(jsonResponse({ preferences: { quiet_hours_enabled: true, push_notifications_enabled: true } }));
     vi.stubGlobal("fetch", fetchMock);
 
     const prefs = await getPreferences();
-    expect(prefs).toEqual({});
+    expect(prefs).toEqual({ quiet_hours_enabled: false, push_notifications_enabled: false });
 
     const updated = await updatePreferences({ quiet_hours_enabled: true });
-    expect(updated).toEqual({ quiet_hours_enabled: true });
+    expect(updated).toEqual({ quiet_hours_enabled: true, push_notifications_enabled: true });
 
     const [url1] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url1).toContain("/api/v1/notifications/preferences");

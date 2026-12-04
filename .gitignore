@@ -27,6 +27,13 @@ __pycache__/
 .env.*
 !.env.example
 
+# Demo / local data
+*.db
+adhd-local.db
+
+# Local API keys / secrets
+api\ for oprnrouter.txt
+
 # IDE
 .idea/
 .vscode/

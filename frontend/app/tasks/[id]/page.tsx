@@ -9,19 +9,23 @@ import {
   CATEGORIES,
   PRIORITIES,
   STATUSES,
+  breakdownTask,
   completeTask,
   createReminder,
   createSubtask,
+  deleteReminder,
   deleteSubtask,
   deleteTask,
+  getAIStatus,
   getTask,
   listReminders,
   listSubtasks,
   reminderAction,
-  deleteReminder,
   suggestTimes,
+  uncompleteTask,
   updateSubtask,
   updateTask,
+  type AISubtaskSuggestion,
   type Reminder,
   type SchedulingSuggestion,
   type Subtask,
@@ -54,11 +58,17 @@ function TaskDetailContent({ id }: { id: string }) {
   const [status, setStatus] = useState("To do");
   const [due, setDue] = useState("");
   const [duration, setDuration] = useState("");
+
+  const [aiAvailable, setAiAvailable] = useState(false);
+  const [breakingDown, setBreakingDown] = useState(false);
+  const [suggestedSteps, setSuggestedSteps] = useState<AISubtaskSuggestion[]>([]);
+
   const [suggestions, setSuggestions] = useState<SchedulingSuggestion[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [manualStart, setManualStart] = useState("");
   const [manualEnd, setManualEnd] = useState("");
+
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [remindersLoading, setRemindersLoading] = useState(true);
   const [reminderTime, setReminderTime] = useState("");
@@ -68,9 +78,14 @@ function TaskDetailContent({ id }: { id: string }) {
     setLoading(true);
     setError(null);
     try {
-      const [t, s] = await Promise.all([getTask(taskId), listSubtasks(taskId)]);
+      const [t, s, ai] = await Promise.all([
+        getTask(taskId),
+        listSubtasks(taskId),
+        getAIStatus().catch(() => null),
+      ]);
       setTask(t);
       setSubtasks(s);
+      setAiAvailable(Boolean(ai?.available));
       setTitle(t.title);
       setDescription(t.description ?? "");
       setCategory(t.category);
@@ -138,6 +153,66 @@ function TaskDetailContent({ id }: { id: string }) {
       setStatus(updated.status);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not complete task");
+    }
+  }
+
+  async function onUncomplete() {
+    if (!task) return;
+    try {
+      const updated = await uncompleteTask(task.id);
+      setTask(updated);
+      setStatus(updated.status);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not undo task");
+    }
+  }
+
+  async function onBreakdown() {
+    if (!task) return;
+    setBreakingDown(true);
+    setError(null);
+    try {
+      const res = await breakdownTask({ task_id: task.id });
+      setSuggestedSteps(res.subtasks);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not suggest steps");
+    } finally {
+      setBreakingDown(false);
+    }
+  }
+
+  async function onAcceptSuggestedStep(step: AISubtaskSuggestion, index: number) {
+    if (!task) return;
+    try {
+      const created = await createSubtask(task.id, {
+        title: step.title,
+        position: subtasks.length,
+        estimated_duration_minutes: step.estimated_duration_minutes,
+      });
+      setSubtasks((prev) => [...prev, created]);
+      setSuggestedSteps((prev) => prev.filter((_, i) => i !== index));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add step");
+    }
+  }
+
+  async function onAcceptAllSteps() {
+    if (!task || suggestedSteps.length === 0) return;
+    try {
+      const createdList: Subtask[] = [];
+      for (let i = 0; i < suggestedSteps.length; i += 1) {
+        const s = suggestedSteps[i];
+        const created = await createSubtask(task.id, {
+          title: s.title,
+          position: subtasks.length + i,
+          estimated_duration_minutes: s.estimated_duration_minutes,
+        });
+        createdList.push(created);
+      }
+      setSubtasks((prev) => [...prev, ...createdList]);
+      setSuggestedSteps([]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add suggested steps");
     }
   }
 
@@ -224,7 +299,6 @@ function TaskDetailContent({ id }: { id: string }) {
       setRemindersLoading(true);
       try {
         const all = await listReminders();
-        if (!task) return;
         setReminders(all.filter((r) => r.task_id === task.id));
       } catch {
         setReminders([]);
@@ -242,9 +316,10 @@ function TaskDetailContent({ id }: { id: string }) {
     try {
       const result = await reminderAction(reminder.id, { action });
       setReminders((prev) => prev.map((r) => (r.id === result.reminder.id ? result.reminder : r)));
-      if (action === "mark_complete") {
-        const updatedTask = await getTask(task!.id);
+      if (action === "mark_complete" && task) {
+        const updatedTask = await getTask(task.id);
         setTask(updatedTask);
+        setStatus(updatedTask.status);
       }
     } catch (err) {
       setScheduleError(err instanceof Error ? err.message : "Could not update the reminder");
@@ -278,6 +353,17 @@ function TaskDetailContent({ id }: { id: string }) {
       setSubtasks((prev) => [...prev, created]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add subtask");
+    }
+  }
+
+  async function onRenameSubtask(subtask: Subtask, nextTitle: string) {
+    const trimmed = nextTitle.trim();
+    if (!trimmed || trimmed === subtask.title) return;
+    try {
+      const updated = await updateSubtask(subtask.id, { title: trimmed });
+      setSubtasks((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rename subtask");
     }
   }
 
@@ -323,7 +409,7 @@ function TaskDetailContent({ id }: { id: string }) {
     return (
       <div className="pb-24 md:pb-8">
         <AppNav />
-        <main className="mx-auto max-w-3xl px-4 py-6 text-sm text-zinc-500 dark:text-zinc-400">Loading task…</main>
+        <main className="app-shell py-6 text-sm text-[var(--text-muted)]">Loading task…</main>
       </div>
     );
   }
@@ -332,9 +418,9 @@ function TaskDetailContent({ id }: { id: string }) {
     return (
       <div className="pb-24 md:pb-8">
         <AppNav />
-        <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
-          <p className="text-sm text-red-600 dark:text-red-400">{error ?? "Task not found."}</p>
-          <Link href="/tasks" className="text-sm font-medium underline">
+        <main className="app-shell flex flex-col gap-4 py-6">
+          <p className="text-sm text-[var(--danger)]">{error ?? "Task not found."}</p>
+          <Link href="/tasks" className="text-sm font-medium text-[var(--accent)] underline">
             Back to tasks
           </Link>
         </main>
@@ -343,57 +429,57 @@ function TaskDetailContent({ id }: { id: string }) {
   }
 
   return (
-    <div className="pb-24 md:pb-8">
+    <div className="pb-24 md:pb-10">
       <AppNav />
-      <header className="sticky top-0 z-10 border-b border-zinc-200 bg-white/90 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/90">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
-          <Link href="/tasks" className="text-sm font-medium text-zinc-600 dark:text-zinc-400">
+
+      <main className="app-shell flex flex-col gap-5 py-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link href="/tasks" className="btn-ghost px-2 text-sm">
             ← Tasks
           </Link>
-          <div className="flex items-center gap-2">
-            {task.status !== "Completed" ? (
-              <button
-                type="button"
-                onClick={onComplete}
-                className="rounded-full bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white"
-              >
-                Complete
+          <div className="flex flex-wrap items-center gap-2">
+            {task.status === "Completed" ? (
+              <button type="button" onClick={onUncomplete} className="btn-secondary h-9 px-4 text-xs">
+                Undo
               </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onDelete}
-              className="rounded-full border border-zinc-300 px-4 py-1.5 text-sm font-medium text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
-            >
+            ) : (
+              <>
+                <Link href={`/focus?taskId=${task.id}`} className="btn-secondary h-9 px-4 text-xs">
+                  Focus mode
+                </Link>
+                <button
+                  type="button"
+                  onClick={onComplete}
+                  className="inline-flex h-9 items-center rounded-full bg-emerald-600 px-4 text-xs font-semibold text-white transition hover:brightness-95"
+                >
+                  Complete
+                </button>
+              </>
+            )}
+            <button type="button" onClick={onDelete} className="btn-secondary h-9 px-4 text-xs">
               Delete
             </button>
           </div>
         </div>
-      </header>
 
-      <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6">
-        {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+        {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
 
-        <form onSubmit={onSave} className="flex flex-col gap-4 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+        <form onSubmit={onSave} className="card flex flex-col gap-4 p-5 sm:p-6">
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight outline-none"
+            className="w-full border-0 bg-transparent p-0 text-2xl font-semibold tracking-tight text-[var(--text)] outline-none"
           />
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Notes or description…"
-            className="min-h-20 w-full rounded-xl border border-zinc-300 bg-white p-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            className="input min-h-20"
           />
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
               Status
-              <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-              >
+              <select value={status} onChange={(e) => setStatus(e.target.value)} className="input h-10 py-1.5">
                 {STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -401,13 +487,9 @@ function TaskDetailContent({ id }: { id: string }) {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
               Priority
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-                className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-              >
+              <select value={priority} onChange={(e) => setPriority(e.target.value)} className="input h-10 py-1.5">
                 {PRIORITIES.map((p) => (
                   <option key={p} value={p}>
                     {p}
@@ -415,13 +497,9 @@ function TaskDetailContent({ id }: { id: string }) {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
               Category
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-              >
+              <select value={category} onChange={(e) => setCategory(e.target.value)} className="input h-10 py-1.5">
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -429,46 +507,53 @@ function TaskDetailContent({ id }: { id: string }) {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
               Due date
-              <input
-                type="date"
-                value={due}
-                onChange={(e) => setDue(e.target.value)}
-                className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
-              />
+              <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="input h-10 py-1.5" />
             </label>
-            <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
               Estimate (minutes)
               <input
                 type="number"
                 min="1"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
-                className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                className="input h-10 py-1.5"
               />
             </label>
-            <div className="flex items-end text-xs text-zinc-500 dark:text-zinc-400">
+            <div className="flex items-end text-xs text-[var(--text-muted)]">
               {task.completed_at ? `Completed ${new Date(task.completed_at).toLocaleString()}` : null}
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={saving || !title.trim()}
-              className="h-10 rounded-full bg-zinc-900 px-5 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
-            >
+            <button type="submit" disabled={saving || !title.trim()} className="btn-primary h-10 px-5">
               {saving ? "Saving…" : "Save changes"}
             </button>
-            {saved ? <span className="text-sm text-emerald-600 dark:text-emerald-400">Saved</span> : null}
+            {saved ? <span className="text-sm text-[var(--success)]">Saved</span> : null}
           </div>
         </form>
 
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Scheduling</h2>
+        <SubtaskSection
+          subtasks={subtasks}
+          aiAvailable={aiAvailable}
+          breakingDown={breakingDown}
+          suggestedSteps={suggestedSteps}
+          onBreakdown={onBreakdown}
+          onAcceptStep={onAcceptSuggestedStep}
+          onAcceptAllSteps={onAcceptAllSteps}
+          onDismissSuggestions={() => setSuggestedSteps([])}
+          onAdd={onAddSubtask}
+          onRename={onRenameSubtask}
+          onToggle={onToggleSubtask}
+          onMove={onMoveSubtask}
+          onDelete={onDeleteSubtask}
+        />
+
+        <section className="card p-5 sm:p-6">
+          <h2 className="section-kicker">Scheduling</h2>
           {task.scheduled_start && task.scheduled_end ? (
-            <div className="mt-3 rounded-xl bg-zinc-50 p-4 dark:bg-zinc-900">
-              <p className="text-sm font-medium">
+            <div className="card-muted mt-3 p-4">
+              <p className="text-sm font-medium text-[var(--text)]">
                 Scheduled: {formatDateTime(task.scheduled_start)} – {formatDateTime(task.scheduled_end)}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -476,47 +561,39 @@ function TaskDetailContent({ id }: { id: string }) {
                   type="button"
                   onClick={() => void onFindTime()}
                   disabled={suggesting}
-                  className="h-10 rounded-full border border-zinc-300 px-4 text-sm font-medium disabled:opacity-60 dark:border-zinc-700"
+                  className="btn-secondary h-9 px-4 text-xs"
                 >
                   {suggesting ? "Checking…" : "Find a new time"}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void onClearSchedule()}
-                  className="h-10 rounded-full border border-zinc-300 px-4 text-sm font-medium dark:border-zinc-700"
-                >
+                <button type="button" onClick={() => void onClearSchedule()} className="btn-secondary h-9 px-4 text-xs">
                   Clear schedule
                 </button>
               </div>
             </div>
           ) : (
             <>
-              <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">When would a calm moment be?</p>
+              <p className="mt-2 text-sm text-[var(--text-muted)]">When would a calm moment be?</p>
               <button
                 type="button"
                 onClick={() => void onFindTime()}
                 disabled={suggesting}
-                className="mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+                className="btn-primary mt-3 h-10 px-4"
               >
                 {suggesting ? "Looking for a quiet moment…" : "Find a good time"}
               </button>
-              {suggesting ? <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Checking your calendar…</p> : null}
-              {scheduleError ? <p className="mt-2 text-sm text-red-600 dark:text-red-400">{scheduleError}</p> : null}
+              {suggesting ? <p className="mt-2 text-sm text-[var(--text-muted)]">Checking your calendar…</p> : null}
+              {scheduleError ? <p className="mt-2 text-sm text-[var(--danger)]">{scheduleError}</p> : null}
               {suggestions.length > 0 ? (
                 <ul className="mt-3 flex flex-col gap-2">
                   {suggestions.map((s) => (
-                    <li key={s.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                    <li key={s.id} className="card-muted flex items-center justify-between gap-3 p-3">
                       <div>
-                        <p className="text-sm font-medium">
+                        <p className="text-sm font-medium text-[var(--text)]">
                           {formatTime(s.suggested_start_time)} – {formatTime(s.suggested_end_time)}
                         </p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">{task.estimated_duration_minutes ?? 30} min</p>
+                        <p className="text-xs text-[var(--text-muted)]">{task.estimated_duration_minutes ?? 30} min</p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void onSchedule(s)}
-                        className="h-10 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-                      >
+                      <button type="button" onClick={() => void onSchedule(s)} className="btn-primary h-9 px-4 text-xs">
                         Schedule
                       </button>
                     </li>
@@ -524,27 +601,29 @@ function TaskDetailContent({ id }: { id: string }) {
                 </ul>
               ) : null}
               {suggestions.length === 0 && !suggesting && !scheduleError ? (
-                <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">No clear slot found. You can pick a time yourself below.</p>
+                <p className="mt-2 text-sm text-[var(--text-muted)]">
+                  No clear slot found. You can pick a time yourself below.
+                </p>
               ) : null}
-              <div className="mt-4 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-                <p className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Or pick a time yourself</p>
+              <div className="card-muted mt-4 p-3.5">
+                <p className="section-kicker">Or pick a time yourself</p>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
                     Start
                     <input
                       type="datetime-local"
                       value={manualStart}
                       onChange={(e) => setManualStart(e.target.value)}
-                      className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      className="input h-10 py-1.5"
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  <label className="flex flex-col gap-1 text-xs text-[var(--text-muted)]">
                     End
                     <input
                       type="datetime-local"
                       value={manualEnd}
                       onChange={(e) => setManualEnd(e.target.value)}
-                      className="h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                      className="input h-10 py-1.5"
                     />
                   </label>
                 </div>
@@ -552,7 +631,7 @@ function TaskDetailContent({ id }: { id: string }) {
                   type="button"
                   onClick={() => void onScheduleManually()}
                   disabled={!manualStart || !manualEnd}
-                  className="mt-2 inline-flex h-10 items-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+                  className="btn-secondary mt-3 h-9 px-4 text-xs"
                 >
                   Schedule this time
                 </button>
@@ -561,33 +640,33 @@ function TaskDetailContent({ id }: { id: string }) {
           )}
         </section>
 
-        <section className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-          <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Reminders</h2>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <section className="card p-5 sm:p-6">
+          <h2 className="section-kicker">Reminders</h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">
             Set a gentle reminder for this task. Nothing fires during your quiet hours.
           </p>
           {remindersLoading ? (
-            <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">Loading reminders…</p>
+            <p className="mt-2 text-sm text-[var(--text-muted)]">Loading reminders…</p>
           ) : reminders.length === 0 ? (
             <div className="mt-3 flex flex-col gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="datetime-local"
                   value={reminderTime}
                   onChange={(e) => setReminderTime(e.target.value)}
-                  className="flex-1 h-10 rounded-lg border border-zinc-300 bg-white px-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                  className="input h-10 min-w-48 flex-1 py-1.5"
                 />
                 <button
                   type="button"
                   onClick={() => void createTaskReminder()}
                   disabled={settingReminder || !reminderTime}
-                  className="h-10 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+                  className="btn-primary h-10 px-4"
                 >
                   {settingReminder ? "Setting…" : "Set reminder"}
                 </button>
               </div>
-              {scheduleError ? <p className="mt-1 text-sm text-red-600 dark:text-red-400">{scheduleError}</p> : null}
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+              {scheduleError ? <p className="mt-1 text-sm text-[var(--danger)]">{scheduleError}</p> : null}
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
                 No reminders set for this task yet. Pick a time and we&apos;ll nudge you gently.
               </p>
             </div>
@@ -596,36 +675,34 @@ function TaskDetailContent({ id }: { id: string }) {
               {reminders.map((reminder) => {
                 const isPending = reminder.status === "pending";
                 return (
-                  <li key={reminder.id} className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+                  <li key={reminder.id} className="card-muted flex flex-wrap items-center justify-between gap-3 p-3">
                     <div className="flex-1">
-                      <p className="text-sm font-medium">
-                        {formatDateTime(reminder.remind_at)}
-                      </p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                      <p className="text-sm font-medium text-[var(--text)]">{formatDateTime(reminder.remind_at)}</p>
+                      <p className="text-xs text-[var(--text-muted)]">
                         {isPending ? "Pending" : reminder.status === "sent" ? "Completed" : "Dismissed"}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {isPending ? (
                         <>
                           <button
                             type="button"
                             onClick={() => void onReminderAction(reminder, "start_now")}
-                            className="h-9 rounded-full bg-zinc-900 px-3 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                            className="btn-primary h-8 px-3 text-xs"
                           >
                             Start now
                           </button>
                           <button
                             type="button"
                             onClick={() => void onReminderAction(reminder, "snooze_later")}
-                            className="h-9 rounded-full border border-zinc-300 px-3 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+                            className="btn-secondary h-8 px-3 text-xs"
                           >
                             Snooze 15 min
                           </button>
                           <button
                             type="button"
                             onClick={() => void onReminderAction(reminder, "im_busy")}
-                            className="h-9 rounded-full border border-zinc-300 px-3 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:text-zinc-300"
+                            className="btn-secondary h-8 px-3 text-xs"
                           >
                             I&apos;m busy
                           </button>
@@ -634,7 +711,7 @@ function TaskDetailContent({ id }: { id: string }) {
                         <button
                           type="button"
                           onClick={() => void onReminderAction(reminder, "mark_complete")}
-                          className="h-9 rounded-full bg-emerald-600 px-3 text-xs font-medium text-white"
+                          className="inline-flex h-8 items-center rounded-full bg-emerald-600 px-3 text-xs font-medium text-white"
                         >
                           Done
                         </button>
@@ -642,7 +719,7 @@ function TaskDetailContent({ id }: { id: string }) {
                       <button
                         type="button"
                         onClick={() => void deleteTaskReminder(reminder)}
-                        className="h-9 rounded-full border border-zinc-300 px-3 text-xs font-medium text-zinc-500 dark:border-zinc-700 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        className="btn-ghost h-8 px-3 text-xs"
                       >
                         Delete
                       </button>
@@ -654,18 +731,10 @@ function TaskDetailContent({ id }: { id: string }) {
           )}
         </section>
 
-        <SubtaskSection
-          subtasks={subtasks}
-          onAdd={onAddSubtask}
-          onToggle={onToggleSubtask}
-          onMove={onMoveSubtask}
-          onDelete={onDeleteSubtask}
-        />
-
         {task.source_text ? (
-          <section className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <h2 className="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Original capture</h2>
-            <p className="mt-2 whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">{task.source_text}</p>
+          <section className="card-muted p-4 text-sm">
+            <h2 className="section-kicker">Original capture</h2>
+            <p className="mt-2 whitespace-pre-wrap text-[var(--text-muted)]">{task.source_text}</p>
           </section>
         ) : null}
       </main>
@@ -675,13 +744,29 @@ function TaskDetailContent({ id }: { id: string }) {
 
 function SubtaskSection({
   subtasks,
+  aiAvailable,
+  breakingDown,
+  suggestedSteps,
+  onBreakdown,
+  onAcceptStep,
+  onAcceptAllSteps,
+  onDismissSuggestions,
   onAdd,
+  onRename,
   onToggle,
   onMove,
   onDelete,
 }: {
   subtasks: Subtask[];
+  aiAvailable: boolean;
+  breakingDown: boolean;
+  suggestedSteps: AISubtaskSuggestion[];
+  onBreakdown: () => void;
+  onAcceptStep: (step: AISubtaskSuggestion, index: number) => void;
+  onAcceptAllSteps: () => void;
+  onDismissSuggestions: () => void;
   onAdd: (title: string) => void;
+  onRename: (subtask: Subtask, title: string) => void;
   onToggle: (subtask: Subtask) => void;
   onMove: (subtask: Subtask, direction: -1 | 1) => void;
   onDelete: (subtask: Subtask) => void;
@@ -697,22 +782,64 @@ function SubtaskSection({
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Subtasks</h2>
-        <span className="text-xs text-zinc-500 dark:text-zinc-400">
-          {completed}/{subtasks.length} done
-        </span>
+    <section className="card flex flex-col gap-3 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 className="section-kicker">Subtasks</h2>
+          <span className="text-xs text-[var(--text-muted)]">
+            {completed}/{subtasks.length} done
+          </span>
+        </div>
+        {aiAvailable ? (
+          <button
+            type="button"
+            disabled={breakingDown}
+            onClick={onBreakdown}
+            className="btn-secondary h-8 px-3 text-xs"
+          >
+            {breakingDown ? "Breaking down…" : "Break into steps with AI"}
+          </button>
+        ) : null}
       </div>
 
+      {suggestedSteps.length > 0 ? (
+        <div className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/45 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="section-kicker text-[var(--accent-ink)]">Suggested steps</span>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={onAcceptAllSteps} className="btn-primary h-7 px-3 text-xs">
+                Add all
+              </button>
+              <button type="button" onClick={onDismissSuggestions} className="btn-ghost h-7 px-2.5 text-xs">
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <ul className="mt-2 flex flex-col gap-1.5">
+            {suggestedSteps.map((step, i) => (
+              <li key={`${step.title}-${i}`} className="flex items-center justify-between gap-2 text-sm text-[var(--text)]">
+                <span>{step.title}</span>
+                <button
+                  type="button"
+                  onClick={() => onAcceptStep(step, i)}
+                  className="text-xs font-medium text-[var(--accent)] hover:underline"
+                >
+                  + Add
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {subtasks.length === 0 ? (
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">No subtasks yet. Break this task into small steps.</p>
+        <p className="text-sm text-[var(--text-muted)]">No subtasks yet. Break this task into small steps.</p>
       ) : (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-1.5">
           {subtasks.map((subtask, index) => {
             const done = subtask.status === "Completed";
             return (
-              <li key={subtask.id} className="flex items-center gap-2 rounded-lg px-1 py-1.5">
+              <li key={subtask.id} className="flex items-center gap-2 rounded-xl px-1 py-1">
                 <button
                   type="button"
                   aria-label={done ? "Mark incomplete" : "Mark complete"}
@@ -720,23 +847,28 @@ function SubtaskSection({
                   className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                     done
                       ? "border-emerald-500 bg-emerald-500 text-white"
-                      : "border-zinc-300 text-transparent hover:border-zinc-500 dark:border-zinc-600"
+                      : "border-[var(--border-strong)] text-transparent hover:border-[var(--accent)]"
                   }`}
                 >
                   <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.5">
                     <path d="M2.5 8.5 6 12l7.5-8" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </button>
-                <span className={`min-w-0 flex-1 text-sm ${done ? "text-zinc-400 line-through dark:text-zinc-500" : ""}`}>
-                  {subtask.title}
-                </span>
-                <div className="flex items-center gap-1 text-zinc-400">
+                <input
+                  defaultValue={subtask.title}
+                  onBlur={(e) => onRename(subtask, e.target.value)}
+                  aria-label="Subtask title"
+                  className={`min-w-0 flex-1 bg-transparent text-sm outline-none focus:underline ${
+                    done ? "text-[var(--text-faint)] line-through" : "text-[var(--text)]"
+                  }`}
+                />
+                <div className="flex items-center gap-1 text-[var(--text-faint)]">
                   <button
                     type="button"
                     aria-label="Move up"
                     disabled={index === 0}
                     onClick={() => onMove(subtask, -1)}
-                    className="rounded p-1 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+                    className="btn-ghost h-7 w-7 p-0 disabled:opacity-30"
                   >
                     ↑
                   </button>
@@ -745,7 +877,7 @@ function SubtaskSection({
                     aria-label="Move down"
                     disabled={index === subtasks.length - 1}
                     onClick={() => onMove(subtask, 1)}
-                    className="rounded p-1 hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+                    className="btn-ghost h-7 w-7 p-0 disabled:opacity-30"
                   >
                     ↓
                   </button>
@@ -753,7 +885,7 @@ function SubtaskSection({
                     type="button"
                     aria-label="Delete subtask"
                     onClick={() => onDelete(subtask)}
-                    className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    className="btn-ghost h-7 w-7 p-0"
                   >
                     ✕
                   </button>
@@ -769,13 +901,9 @@ function SubtaskSection({
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder="Add a small next step…"
-          className="h-10 flex-1 rounded-lg border border-zinc-300 bg-white px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          className="input h-10 flex-1"
         />
-        <button
-          type="submit"
-          disabled={!newTitle.trim()}
-          className="h-10 rounded-full bg-zinc-900 px-4 text-sm font-medium text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
-        >
+        <button type="submit" disabled={!newTitle.trim()} className="btn-primary h-10 px-4">
           Add
         </button>
       </form>
@@ -790,7 +918,7 @@ function TaskDetailInner({ params }: { params: Promise<{ id: string }> }) {
 
 export default function TaskDetailPage({ params }: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<div className="p-4">Loading…</div>}>
+    <Suspense fallback={<div className="p-4 text-sm text-[var(--text-muted)]">Loading…</div>}>
       <TaskDetailInner params={params} />
     </Suspense>
   );

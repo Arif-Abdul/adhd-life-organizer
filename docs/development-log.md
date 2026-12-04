@@ -441,6 +441,37 @@ Next recommended task: verify live Google OAuth with real credentials, then even
 ### Next recommended development step
 **Milestone 10 - Voice and Advanced Features**.
 
+## Milestone 10 - Voice, Focus Mode, Recovery Mode & UI Completion (completed)
+
+### Status
+Current milestone: **10 - Voice and Advanced Features** — Completed
+Next recommended task: **Milestone 11 - Native Android** (later platform phase; backend `/api/v1` ready) or live Google OAuth/hosted AI verification with production credentials.
+
+### Implemented
+- Backend:
+  - Fixed `POST /api/v1/auth/reset-password` null check when an unknown token is supplied (returns `400` instead of `500`).
+  - Added `PATCH /api/v1/auth/me` (profile `display_name` and IANA `timezone` validation) and `DELETE /api/v1/auth/me` (complete owned-data cleanup and account deletion).
+  - Updated `POST /api/v1/auth/register` to accept optional `timezone` (validated via `zoneinfo.ZoneInfo`).
+  - Made `daily_plan` timezone-aware using the user's configured `timezone`.
+  - Added `POST /api/v1/ai/breakdown` (`AIBreakdownResult`, provider-independent task step suggestions with ownership checks).
+  - Added `GET /api/v1/ai/recovery-plan` and `GET /api/v1/ai/summary` for gentle behind-schedule reorganization and non-punitive 7-day completion summaries.
+- Frontend UI & Features:
+  - Unified all screens (`/`, `/login`, `/register`, `/dashboard`, `/inbox`, `/tasks`, `/tasks/[id]`, `/ai`, `/settings`, `/focus`, `/recovery`, `error.tsx`, `not-found.tsx`) with the calm lavender-violet design system in `globals.css`.
+  - Fixed `AppNav`: removed fake hardcoded streak badge (which also conflicted with non-punitive design rules) and replaced broken notification fetch with live `getDueReminders()` polling, browser notification dispatch (when opted in), and inline reminder actions popover.
+  - Cleaned up `TaskCard` by removing the duplicate right-side progress ring while preserving completion animation and urgency dot.
+  - Enhanced `/dashboard` with interactive Next Step controls (Start focus, Complete, Postpone, Another step, View task, Ask AI), overdue Recovery prompt, optional today's calendar events, and 7-day encouraging summary.
+  - Added Password Reset UI on `/login`, browser timezone detection on `/register`, and full Profile/Timezone editing, Working Hours, and two-step Account Deletion on `/settings`.
+  - Added AI "Break into steps with AI" and inline subtask title editing on `/tasks/[id]`.
+  - Added Focus Mode (`/focus`) with single-task view, next subtask stepper, optional 10/15/25 min focus + 5 min break timer, and zero-guilt pause/stop controls.
+  - Added Recovery Mode (`/recovery`) for gentle overdue task triage (Move to today, Postpone, Focus now, Let go/archive).
+  - Added optional Web Speech API voice dictation (`VoiceCaptureButton`) on `/inbox` and `/ai`, plus Read Aloud toggle on `/ai` (gracefully hidden when unsupported).
+
+### Tested
+- `python -m pytest backend/tests -q` -> **67 passed** (0 warnings).
+- `npm run test` in `frontend` -> **23 passed** (4 test files).
+- `npm run lint` and `npm run build` pass in `frontend` (all 14 routes).
+- `npx playwright test` -> **10 passed** (5 flows across mobile + desktop against PostgreSQL 18, FastAPI, and `next start`).
+
 ## Milestone 9 - Notifications (completed)
 
 ### Status
@@ -499,3 +530,34 @@ Next recommended task: **Milestone 10 - Voice and Advanced Features**.
 
 ### Next recommended development step
 **Milestone 10 - Voice and Advanced Features**.
+
+## Milestone 10 - Voice, Focus Mode, Recovery Mode & UI Completion (completed)
+
+### Status
+Current milestone: **10 - Voice and Advanced Features** — Completed
+Next recommended task: **Milestone 11 - Native Android** (later platform phase; backend `/api/v1` ready) or live Google OAuth/hosted AI verification with production credentials.
+
+### Implemented
+- Backend:
+  - Fixed `POST /api/v1/auth/reset-password` null check when an unknown token is supplied (returns `400` instead of `500`).
+  - Added `PATCH /api/v1/auth/me` (profile `display_name` and IANA `timezone` validation) and `DELETE /api/v1/auth/me` (complete owned-data cleanup and account deletion).
+  - Updated `POST /api/v1/auth/register` to accept optional `timezone` (validated via `zoneinfo.ZoneInfo`).
+  - Made `daily_plan` timezone-aware using the user's configured `timezone`.
+  - Added `POST /api/v1/ai/breakdown` (`AIBreakdownResult`, provider-independent task step suggestions with ownership checks).
+  - Added `GET /api/v1/ai/recovery-plan` and `GET /api/v1/ai/summary` for gentle behind-schedule reorganization and non-punitive 7-day completion summaries.
+- Frontend UI & Features:
+  - Unified all screens (`/`, `/login`, `/register`, `/dashboard`, `/inbox`, `/tasks`, `/tasks/[id]`, `/ai`, `/settings`, `/focus`, `/recovery`, `error.tsx`, `not-found.tsx`) with the calm lavender-violet design system in `globals.css`.
+  - Fixed `AppNav`: removed fake hardcoded streak badge (which also conflicted with non-punitive design rules) and replaced broken notification fetch with live `getDueReminders()` polling, browser notification dispatch (when opted in), and inline reminder actions popover.
+  - Cleaned up `TaskCard` by removing the duplicate right-side progress ring while preserving completion animation and urgency dot.
+  - Enhanced `/dashboard` with interactive Next Step controls (Start focus, Complete, Postpone, Another step, View task, Ask AI), overdue Recovery prompt, optional today's calendar events, and 7-day encouraging summary.
+  - Added Password Reset UI on `/login`, browser timezone detection on `/register`, and full Profile/Timezone editing, Working Hours, and two-step Account Deletion on `/settings`.
+  - Added AI "Break into steps with AI" and inline subtask title editing on `/tasks/[id]`.
+  - Added Focus Mode (`/focus`) with single-task view, next subtask stepper, optional 10/15/25 min focus + 5 min break timer, and zero-guilt pause/stop controls.
+  - Added Recovery Mode (`/recovery`) for gentle overdue task triage (Move to today, Postpone, Focus now, Let go/archive).
+  - Added optional Web Speech API voice dictation (`VoiceCaptureButton`) on `/inbox` and `/ai`, plus Read Aloud toggle on `/ai` (gracefully hidden when unsupported).
+
+### Tested
+- `python -m pytest backend/tests -q` -> **67 passed** (0 warnings).
+- `npm run test` in `frontend` -> **23 passed** (4 test files).
+- `npm run lint` and `npm run build` pass in `frontend` (all 14 routes).
+- `npx playwright test` -> **10 passed** (5 flows across mobile + desktop against PostgreSQL 18, FastAPI, and `next start`).
