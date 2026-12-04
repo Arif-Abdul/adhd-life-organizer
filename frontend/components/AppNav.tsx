@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getDueReminders, getPreferences, getToken, reminderAction, updatePreferences, type Reminder, type UserPreferences } from "@/lib/api";
+import { publicAsset } from "@/lib/site";
 
 type IconProps = { className?: string };
 
@@ -293,7 +294,7 @@ export default function AppNav() {
         <div className="app-shell flex items-center justify-between py-3">
           <Link href="/dashboard" className="group flex items-center gap-2.5">
             <Image
-              src="/logo.png"
+              src={publicAsset("/logo.png")}
               alt="ADHD Life Organizer logo"
               width={36}
               height={36}

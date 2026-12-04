@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { publicAsset } from "@/lib/site";
 
 const pillars = [
   {
@@ -24,7 +25,7 @@ export default function Home() {
     <div className="flex min-h-full flex-col">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-5 sm:px-6">
         <div className="flex items-center gap-2.5">
-          <Image src="/logo.png" alt="ADHD Life Organizer logo" width={32} height={32} className="h-8 w-8 rounded-lg object-cover" />
+          <Image src={publicAsset("/logo.png")} alt="ADHD Life Organizer logo" width={32} height={32} className="h-8 w-8 rounded-lg object-cover" />
           <span className="text-base font-semibold tracking-tight text-[var(--text)]">
             ADHD Life <span className="text-[var(--accent)]">Organizer</span>
           </span>

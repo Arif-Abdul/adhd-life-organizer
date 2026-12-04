@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { publicAsset } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -16,8 +17,8 @@ export const metadata: Metadata = {
   title: "ADHD Life Organizer",
   description: "AI-powered personal organizer for ADHD users.",
   icons: {
-    icon: [{ url: "/logo.png", type: "image/png" }],
-    apple: [{ url: "/logo.png", type: "image/png" }],
+    icon: [{ url: publicAsset("/favicon.ico"), type: "image/x-icon" }],
+    apple: [{ url: publicAsset("/apple-touch-icon.png"), sizes: "180x180", type: "image/png" }],
   },
 };
 
