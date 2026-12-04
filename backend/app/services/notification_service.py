@@ -11,7 +11,9 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.core.timezones import as_utc, resolve_zone
 from backend.app.models.task import Task
+from backend.app.models.user import User
 from backend.app.models.user_preferences import TaskReminder, UserPreferences
 from backend.app.schemas.preferences import (
     ReminderCreate,
@@ -59,15 +61,23 @@ def _json_to_intervals(value: Optional[str]) -> Optional[list[int]]:
     return None
 
 
+def _user_zone(db: Session, user_id: int):
+    """Return the user's timezone (UTC if missing or invalid)."""
+    tz_name = db.execute(select(User.timezone).where(User.id == user_id)).scalar_one_or_none()
+    return resolve_zone(tz_name)
+
+
 def _is_in_quiet_hours(
     when: datetime,
     quiet_start: Optional[time],
     quiet_end: Optional[time],
+    tz=None,
 ) -> bool:
-    """Return True if ``when`` falls within the quiet-hours window."""
+    """Return True if ``when`` falls within the user's quiet-hours window."""
     if quiet_start is None or quiet_end is None:
         return False
-    when_time = when.timetz().replace(tzinfo=None) if when.tzinfo else when.time()
+    local = as_utc(when).astimezone(tz) if tz is not None else as_utc(when)
+    when_time = local.timetz().replace(tzinfo=None)
     if quiet_start <= quiet_end:
         # Normal window, e.g. 22:00 -> 06:00 does not apply; this is 08:00 -> 22:00 style.
         return quiet_start <= when_time < quiet_end
@@ -79,17 +89,20 @@ def shift_out_of_quiet_hours(
     when: datetime,
     quiet_start: Optional[time],
     quiet_end: Optional[time],
+    tz=None,
 ) -> datetime:
     """Move a reminder time to the end of the quiet-hours window if needed."""
-    if not _is_in_quiet_hours(when, quiet_start, quiet_end):
-        return when
+    zone = tz or timezone.utc
+    local = as_utc(when).astimezone(zone)
+    if not _is_in_quiet_hours(local, quiet_start, quiet_end):
+        return as_utc(when)
     if quiet_end is None:
-        return when
-    # Move to quiet_hours_end on the same day; if that's already past, next day.
-    candidate = datetime.combine(when.date(), quiet_end, tzinfo=timezone.utc)
-    if candidate <= when:
+        return as_utc(when)
+    # Move to quiet_hours_end in the user's local time; if that's already past, next day.
+    candidate = datetime.combine(local.date(), quiet_end, tzinfo=zone)
+    if candidate <= local:
         candidate += timedelta(days=1)
-    return candidate
+    return candidate.astimezone(timezone.utc)
 
 
 def get_or_create_preferences(db: Session, user_id: int) -> UserPreferences:
@@ -158,15 +171,16 @@ def schedule_reminder(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
 
     prefs = get_or_create_preferences(db, user_id)
+    zone = _user_zone(db, user_id)
 
     remind_at = payload.remind_at
     if remind_at.tzinfo is None:
         remind_at = remind_at.replace(tzinfo=timezone.utc)
 
-    # Gentle scheduling: never fire during quiet hours.
+    # Gentle scheduling: never fire during quiet hours in the user's own timezone.
     if prefs.quiet_hours_enabled:
         remind_at = shift_out_of_quiet_hours(
-            remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end
+            remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end, zone
         )
 
     reminder = TaskReminder(
@@ -237,10 +251,13 @@ def get_due_reminders(db: Session, user_id: int, now: Optional[datetime] = None)
     )
     if not prefs.quiet_hours_enabled:
         return reminders
+    zone = _user_zone(db, user_id)
     return [
         reminder
         for reminder in reminders
-        if not _is_in_quiet_hours(reminder.remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end)
+        if not _is_in_quiet_hours(
+            reminder.remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end, zone
+        )
     ]
 
 

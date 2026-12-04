@@ -192,7 +192,7 @@ async def chat(
     ]
 
     try:
-        result = await ai_service.chat(payload.message, history, task_context(db, user.id), config)
+        result = await ai_service.chat(payload.message, history, task_context(db, user.id), config, getattr(user, "timezone", None))
     except ProviderUnavailable as exc:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc

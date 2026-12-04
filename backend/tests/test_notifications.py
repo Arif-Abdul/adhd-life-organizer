@@ -20,9 +20,16 @@ def mock_ai(monkeypatch):
     yield
 
 
-def register_and_login(email: str | None = None, password: str = "StrongPass123!") -> str:
+def register_and_login(
+    email: str | None = None,
+    password: str = "StrongPass123!",
+    timezone_name: str | None = None,
+) -> str:
     email = email or f"notif-{uuid.uuid4().hex}@example.com"
-    r = client.post("/api/v1/auth/register", json={"email": email, "password": password})
+    payload: dict[str, str] = {"email": email, "password": password}
+    if timezone_name is not None:
+        payload["timezone"] = timezone_name
+    r = client.post("/api/v1/auth/register", json=payload)
     assert r.status_code == 201, r.text
     r = client.post("/api/v1/auth/login", json={"email": email, "password": password})
     assert r.status_code == 200, r.text
@@ -101,6 +108,34 @@ def test_reminder_schedule_respects_quiet_hours():
     expected = datetime(2026, 12, 6, 8, 0, 0, tzinfo=timezone.utc)
     assert _utc(body["remind_at"]) == expected
     assert body["status"] == "pending"
+
+
+def test_reminder_quiet_hours_respect_user_timezone():
+    token = register_and_login(timezone_name="Asia/Kolkata")
+    # Quiet hours 22:00 -> 08:00 in the user's own timezone (IST, UTC+05:30).
+    client.patch(
+        "/api/v1/notifications/preferences",
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "22:00",
+            "quiet_hours_end": "08:00",
+        },
+        headers=auth(token),
+    )
+
+    task = create_task(token)
+    # 23:00 IST == 17:30 UTC; that is inside quiet hours locally but outside UTC quiet hours.
+    remind_at = datetime(2026, 12, 5, 17, 30, 0, tzinfo=timezone.utc)
+    r = client.post(
+        "/api/v1/notifications/reminders",
+        json={"task_id": task["id"], "remind_at": remind_at.isoformat()},
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    # Should shift to 08:00 IST the next day == 02:30 UTC.
+    expected = datetime(2026, 12, 6, 2, 30, 0, tzinfo=timezone.utc)
+    assert _utc(body["remind_at"]) == expected
 
 
 def test_reminder_outside_quiet_hours_keeps_time():

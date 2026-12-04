@@ -153,7 +153,7 @@ def test_ai_failure_is_not_persisted_as_a_conversation(monkeypatch):
 
     _, token = register_and_login()
 
-    async def broken_chat(self, user_message, history, tasks):
+    async def broken_chat(self, user_message, history, tasks, config=None, tz_name=None):
         raise ProviderResponseError("The AI provider returned an invalid response. Please try again.")
 
     monkeypatch.setattr(AIService, "chat", broken_chat)

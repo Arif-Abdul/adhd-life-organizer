@@ -229,9 +229,14 @@ class AIService:
     def status(self, config: AIProviderConfig | None = None) -> AIHealthStatus:
         return status(config)
 
-    async def parse_inbox(self, text: str, config: AIProviderConfig | None = None) -> AIParseResult:
+    async def parse_inbox(
+        self,
+        text: str,
+        config: AIProviderConfig | None = None,
+        tz_name: str | None = None,
+    ) -> AIParseResult:
         provider = _build_provider(config)
-        return await provider.parse_inbox(text)
+        return await provider.parse_inbox(text, tz_name)
 
     async def chat(
         self,
@@ -239,9 +244,10 @@ class AIService:
         history: list[dict[str, str]],
         tasks: list[dict],
         config: AIProviderConfig | None = None,
+        tz_name: str | None = None,
     ) -> AIChatResult:
         provider = _build_provider(config)
-        return await provider.chat(user_message, history, tasks)
+        return await provider.chat(user_message, history, tasks, tz_name)
 
     async def breakdown_task(
         self,

@@ -1,6 +1,7 @@
 """AI integration tests: status, parsing, validation, and error handling."""
 
 import asyncio
+from datetime import timezone
 from types import SimpleNamespace
 
 import pytest
@@ -13,6 +14,7 @@ from backend.app.core.config import settings
 from backend.app.main import app
 from backend.app.services.ai.providers import (
     OpenAICompatibleProvider,
+    _deadline_datetime,
     _http_error_message,
     _chat_system_prompt,
     extract_json_object,
@@ -189,3 +191,32 @@ def test_provider_retries_once_on_invalid_output(monkeypatch):
     result = asyncio.run(provider.parse_inbox("buy milk"))
     assert result.tasks[0].title == "Buy milk"
     assert validate_result('{"tasks": [{"title": "x"}]}').tasks[0].title == "x"
+
+
+def test_deadline_datetime_uses_user_timezone():
+    due = _deadline_datetime("tomorrow", "Asia/Kolkata")
+    assert due.utcoffset().total_seconds() == 5.5 * 3600
+    # 17:00 in India is 11:30 UTC.
+    assert due.astimezone(timezone.utc).hour == 11
+    assert due.astimezone(timezone.utc).minute == 30
+
+
+def test_openai_prompt_includes_user_timezone(monkeypatch):
+    provider = OpenAICompatibleProvider(
+        name="fake",
+        base_url="https://example.invalid/v1",
+        api_key="test",
+        model="fake-model",
+        timeout_seconds=5,
+    )
+    captured: dict = {}
+
+    async def fake_chat(messages):
+        captured["messages"] = messages
+        return '{"tasks": [{"title": "Buy milk"}]}'
+
+    monkeypatch.setattr(provider, "_chat", fake_chat)
+    asyncio.run(provider.parse_inbox("buy milk tomorrow", tz_name="Pacific/Auckland"))
+    system = captured["messages"][0]["content"]
+    assert "Pacific/Auckland" in system
+    assert "Never return a bare date" in system

@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from backend.app.api.deps import get_current_user, get_db
+from backend.app.core.timezones import resolve_zone
 from backend.app.models.user_preferences import TaskReminder
 from backend.app.models.user import User
 from backend.app.schemas.preferences import (
@@ -115,7 +116,7 @@ async def update_reminder(
             remind_at = remind_at.replace(tzinfo=timezone.utc)
         if prefs.quiet_hours_enabled:
             remind_at = shift_out_of_quiet_hours(
-                remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end
+                remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end, resolve_zone(getattr(user, "timezone", None))
             )
         reminder.remind_at = remind_at
     if payload.notification_type is not None:
@@ -160,7 +161,7 @@ async def reminder_action(
             remind_at = remind_at.replace(tzinfo=timezone.utc)
         if prefs.quiet_hours_enabled:
             remind_at = shift_out_of_quiet_hours(
-                remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end
+                remind_at, prefs.quiet_hours_start, prefs.quiet_hours_end, resolve_zone(getattr(user, "timezone", None))
             )
         reminder.remind_at = remind_at
         reminder.status = "pending"

@@ -41,6 +41,16 @@ const COMMON_TIMEZONES = [
   "Australia/Sydney",
 ];
 
+/** Every IANA timezone the browser knows, so clients anywhere can pick theirs. */
+function browserTimezones(): string[] {
+  try {
+    const intl = Intl as typeof Intl & { supportedValuesOf?: (key: string) => string[] };
+    return intl.supportedValuesOf?.("timeZone") ?? [];
+  } catch {
+    return [];
+  }
+}
+
 const AI_PROVIDER_DEFAULTS: Record<AIProvider, { model: string; base_url: string }> = {
   openai: { model: "gpt-4o-mini", base_url: "" },
   anthropic: { model: "claude-sonnet-4-5", base_url: "https://api.anthropic.com" },
@@ -380,7 +390,7 @@ function SettingsContent() {
   const googleNotConfigured = calendarStatus === "error" && calendarEmail === "google_not_configured";
 
   const timezoneOptions = useMemo(() => {
-    const set = new Set(COMMON_TIMEZONES);
+    const set = new Set<string>(["UTC", ...COMMON_TIMEZONES, ...browserTimezones()]);
     if (timezone) set.add(timezone);
     try {
       const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -388,7 +398,8 @@ function SettingsContent() {
     } catch {
       // ignore
     }
-    return Array.from(set);
+    const ordered = Array.from(set).sort((a, b) => a.localeCompare(b));
+    return ["UTC", ...ordered.filter((zone) => zone !== "UTC")];
   }, [timezone]);
 
   useEffect(() => {

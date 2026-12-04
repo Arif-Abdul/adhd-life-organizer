@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 from pydantic import ValidationError
 
+from backend.app.core.timezones import ai_time_context, resolve_zone
 from backend.app.services.ai.schemas import (
     AIBreakdownResult,
     AIChatResult,
@@ -100,8 +101,11 @@ def format_tasks_for_prompt(tasks: list[dict]) -> str:
         return "[]"
 
 
-def _chat_system_prompt(tasks: list[dict]) -> str:
-    return CHAT_SYSTEM_PROMPT.replace("{tasks}", format_tasks_for_prompt(tasks))
+def _chat_system_prompt(tasks: list[dict], tz_name: str | None = None) -> str:
+    prompt = CHAT_SYSTEM_PROMPT.replace("{tasks}", format_tasks_for_prompt(tasks))
+    if tz_name:
+        prompt = f"{prompt}\n{ai_time_context(tz_name)}"
+    return prompt
 
 
 def _chat_messages(system: str, history: list[dict[str, str]], user_message: str) -> list[dict[str, str]]:
@@ -175,7 +179,7 @@ class BaseAIProvider(ABC):
     model: str = ""
 
     @abstractmethod
-    async def parse_inbox(self, text: str) -> AIParseResult:
+    async def parse_inbox(self, text: str, tz_name: str | None = None) -> AIParseResult:
         """Return validated task suggestions for raw user text."""
 
     @abstractmethod
@@ -184,6 +188,7 @@ class BaseAIProvider(ABC):
         user_message: str,
         history: list[dict[str, str]],
         tasks: list[dict],
+        tz_name: str | None = None,
     ) -> AIChatResult:
         """Return a validated reply and optional proposed actions."""
 
@@ -255,9 +260,12 @@ class OpenAICompatibleProvider(BaseAIProvider):
         except (ValueError, ValidationError) as exc:
             raise ProviderResponseError("The AI provider returned an invalid response. Please try again.") from exc
 
-    async def parse_inbox(self, text: str) -> AIParseResult:
+    async def parse_inbox(self, text: str, tz_name: str | None = None) -> AIParseResult:
+        system = SYSTEM_PROMPT
+        if tz_name:
+            system = f"{system}\n{ai_time_context(tz_name)}"
         messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "system", "content": system},
             {"role": "user", "content": text},
         ]
         return await self._validated(messages, validate_result)
@@ -267,8 +275,9 @@ class OpenAICompatibleProvider(BaseAIProvider):
         user_message: str,
         history: list[dict[str, str]],
         tasks: list[dict],
+        tz_name: str | None = None,
     ) -> AIChatResult:
-        system = _chat_system_prompt(tasks)
+        system = _chat_system_prompt(tasks, tz_name)
         messages = _chat_messages(system, history, user_message)
         return await self._validated(messages, validate_chat_result)
 
@@ -355,16 +364,20 @@ class AnthropicProvider(BaseAIProvider):
         except (ValueError, ValidationError) as exc:
             raise ProviderResponseError("The AI provider returned an invalid response. Please try again.") from exc
 
-    async def parse_inbox(self, text: str) -> AIParseResult:
-        return await self._validated(SYSTEM_PROMPT, [{"role": "user", "content": text}], validate_result)
+    async def parse_inbox(self, text: str, tz_name: str | None = None) -> AIParseResult:
+        system = SYSTEM_PROMPT
+        if tz_name:
+            system = f"{system}\n{ai_time_context(tz_name)}"
+        return await self._validated(system, [{"role": "user", "content": text}], validate_result)
 
     async def chat(
         self,
         user_message: str,
         history: list[dict[str, str]],
         tasks: list[dict],
+        tz_name: str | None = None,
     ) -> AIChatResult:
-        system = _chat_system_prompt(tasks)
+        system = _chat_system_prompt(tasks, tz_name)
         messages = history[-20:] + [{"role": "user", "content": user_message}]
         return await self._validated(system, messages, validate_chat_result)
 
@@ -448,8 +461,8 @@ def _match_priority(text: str) -> str:
     return "Normal"
 
 
-def _deadline_datetime(when: str) -> datetime:
-    now = datetime.now().astimezone()
+def _deadline_datetime(when: str, tz_name: str | None = None) -> datetime:
+    now = datetime.now(resolve_zone(tz_name))
     target = now.replace(hour=17, minute=0, second=0, microsecond=0)
     lowered = when.lower()
     if lowered == "today":
@@ -468,13 +481,13 @@ def _deadline_datetime(when: str) -> datetime:
     return target
 
 
-def _find_deadline(text: str) -> tuple[str | None, datetime | None]:
+def _find_deadline(text: str, tz_name: str | None = None) -> tuple[str | None, datetime | None]:
     match = _DEADLINE_RE.search(text)
     if not match:
         return None, None
     subject = match.group("subject").strip()
     try:
-        return subject, _deadline_datetime(match.group("when"))
+        return subject, _deadline_datetime(match.group("when"), tz_name)
     except KeyError:
         return subject, None
 
@@ -546,8 +559,8 @@ class MockAIProvider(BaseAIProvider):
     name = "mock"
     model = "rule-based-dev"
 
-    async def parse_inbox(self, text: str) -> AIParseResult:
-        deadline_subject, deadline = _find_deadline(text)
+    async def parse_inbox(self, text: str, tz_name: str | None = None) -> AIParseResult:
+        deadline_subject, deadline = _find_deadline(text, tz_name)
         tasks: list[AITask] = []
 
         for action in _split_actions(text):
@@ -593,6 +606,7 @@ class MockAIProvider(BaseAIProvider):
         user_message: str,
         history: list[dict[str, str]],
         tasks: list[dict],
+        tz_name: str | None = None,
     ) -> AIChatResult:
         del history  # the dev mock replies from the current message and task list
         message = user_message.strip()
@@ -610,7 +624,7 @@ class MockAIProvider(BaseAIProvider):
 
         if wants_create:
             try:
-                parsed = await self.parse_inbox(message)
+                parsed = await self.parse_inbox(message, tz_name)
             except ProviderResponseError:
                 parsed = None
             if parsed is not None:

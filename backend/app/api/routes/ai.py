@@ -180,7 +180,7 @@ async def parse_inbox(
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=health.message)
 
     try:
-        result = await ai_service.parse_inbox(payload.text, config)
+        result = await ai_service.parse_inbox(payload.text, config, getattr(user, "timezone", None))
     except ProviderUnavailable as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except ProviderResponseError as exc:
