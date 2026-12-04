@@ -1,8 +1,55 @@
-# Deploy backend on Oracle Cloud Free Tier (Docker + Caddy)
+# Deploy backend on Oracle Cloud Free Tier
 
-This deploys the **FastAPI backend + Postgres** on an Oracle Always Free VM. The frontend is already on GitHub Pages.
+This deploys the **FastAPI backend** on an Oracle Always Free VM. The frontend is
+already on GitHub Pages.
 
-## 1) Create Oracle VM
+There are two supported paths:
+
+- **Option A — Tailscale Funnel (recommended for 1 GB VMs):** no Security List or
+  DNS changes, no Postgres, public HTTPS via Tailscale. Uses
+  `deploy/docker-compose.funnel.yml` (SQLite).
+- **Option B — Caddy + Postgres on ports 80/443:** requires opening ingress in the
+  Oracle VCN Security List and pointing a domain at the VM.
+
+## Option A — Tailscale Funnel (no open ports)
+
+1. Install Tailscale on the VM and join your tailnet (already done if
+   `tailscale status` lists the machine). Funnel must be enabled once for the
+   node at the URL the CLI prints.
+
+2. Clone the repo and create the environment file:
+
+   ```bash
+   sudo mkdir -p /opt/adhd-life-organizer
+   sudo chown $USER:$USER /opt/adhd-life-organizer
+   git clone https://github.com/Arif-Abdul/adhd-life-organizer.git /opt/adhd-life-organizer
+   cd /opt/adhd-life-organizer
+   cp deploy/.env.funnel.example .env
+   nano .env   # SECRET_KEY, BACKEND_URL, CORS_ORIGINS, AI key (optional)
+   ```
+
+3. Start the API:
+
+   ```bash
+   docker compose -f deploy/docker-compose.funnel.yml up -d --build
+   curl -s http://127.0.0.1:8000/api/v1/health
+   ```
+
+4. Publish it over HTTPS:
+
+   ```bash
+   sudo tailscale funnel --bg 8000
+   sudo tailscale funnel status
+   curl -s https://<machine>.<tailnet>.ts.net/api/v1/health
+   ```
+
+5. In GitHub repo **Settings → Secrets and variables → Actions → Variables**, set
+   `NEXT_PUBLIC_API_URL=https://<machine>.<tailnet>.ts.net`, then re-run the
+   "Deploy frontend to GitHub Pages" workflow.
+
+## Option B — Caddy + Postgres on public ports
+
+### 1) Create Oracle VM
 - Create an **Always Free** Ampere (ARM) or AMD VM (Ubuntu 22.04/24.04 recommended).
 - Open inbound ports in Oracle Security List / NSG: **80, 443** (and 22 for SSH).
 - Point your API domain DNS `A` record to the VM public IP (e.g. `api.your-domain.com`).

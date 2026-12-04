@@ -1,0 +1,27 @@
+# Lightweight deployment for a small VM (e.g. Oracle Always Free 1 GB).
+#
+# - SQLite lives in the `adhd_data` volume (no Postgres process needed).
+# - The API binds to 127.0.0.1 only; Tailscale Funnel publishes it over HTTPS
+#   at https://<machine>.<tailnet>.ts.net without opening firewall ports.
+#
+# Usage (from the repository root):
+#   docker compose -f deploy/docker-compose.funnel.yml up -d --build
+#   sudo tailscale funnel --bg 8000
+#
+# Requires DATABASE_URL=sqlite:////data/adhd.db in the repo-root .env.
+
+services:
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    volumes:
+      - adhd_data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  adhd_data:
