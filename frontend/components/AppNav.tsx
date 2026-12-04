@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getDueReminders, getPreferences, getToken, reminderAction, updatePreferences, type Reminder, type UserPreferences } from "@/lib/api";
+import { getDueReminders, getPreferences, getToken, me, reminderAction, updatePreferences, type Reminder, type UserPreferences } from "@/lib/api";
 import { publicAsset } from "@/lib/site";
 
 type IconProps = { className?: string };
@@ -17,14 +17,7 @@ function SunIcon({ className }: IconProps) {
     </svg>
   );
 }
-function InboxIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
-      <path d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5V17a3 3 0 01-3 3H7a3 3 0 01-3-3V6.5z" />
-      <path d="M4 14h4l1.5 2h5L16 14h4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+// Inbox tab removed (Priority 2); `/inbox` route remains for compatibility.
 function CheckIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
@@ -59,7 +52,8 @@ function BellIcon({ className }: IconProps) {
 
 const links = [
   { href: "/dashboard", label: "Today", Icon: SunIcon },
-  { href: "/inbox", label: "Inbox", Icon: InboxIcon },
+  // Priority 2: no separate inbox room; captured items land in to-do on the
+  // consolidated Tasks view. `/inbox` route kept as a compatibility alias.
   { href: "/tasks", label: "Tasks", Icon: CheckIcon },
   { href: "/ai", label: "AI", Icon: SparkIcon },
   { href: "/settings", label: "Settings", Icon: GearIcon },
@@ -284,9 +278,25 @@ function NotificationBell() {
   );
 }
 
+function ChatIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
+      <path d="M4 5h16v11H8l-4 4V5z" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export default function AppNav() {
   const pathname = usePathname();
   const isActive = (href: string) => pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
+  // Feedback-admin nav link; `is_admin` grants feedback viewing only.
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let active = true;
+    me().then((u) => { if (active) setIsAdmin(Boolean(u.is_admin)); }).catch(() => { if (active) setIsAdmin(false); });
+    return () => { active = false; };
+  }, []);
+  const navLinks = isAdmin ? [...links, { href: "/feedback", label: "Feedback", Icon: ChatIcon }] : links;
 
   return (
     <>
@@ -324,7 +334,7 @@ export default function AppNav() {
             <NotificationBell />
 
             <nav data-testid="desktop-nav" className="hidden items-center gap-1 md:flex">
-              {links.map(({ href, label, Icon }) => {
+              {navLinks.map(({ href, label, Icon }) => {
                 const active = isActive(href);
                 return (
                   <Link
@@ -361,7 +371,7 @@ export default function AppNav() {
         }}
       >
         <div className="mx-auto flex max-w-lg items-center justify-around">
-          {links.map(({ href, label, Icon }) => {
+          {navLinks.map(({ href, label, Icon }) => {
             const active = isActive(href);
             return (
               <Link
@@ -396,3 +406,4 @@ export default function AppNav() {
     </>
   );
 }
+

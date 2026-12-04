@@ -26,6 +26,7 @@ class UserRead(BaseModel):
     timezone: str
     created_at: datetime
     updated_at: datetime | None
+    is_admin: bool = False
 
 
 class LoginRequest(BaseModel):

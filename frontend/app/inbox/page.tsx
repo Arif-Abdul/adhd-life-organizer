@@ -209,7 +209,7 @@ export default function InboxPage() {
             <textarea
               value={thought}
               onChange={(e) => setThought(e.target.value)}
-              placeholder="I have to finish the website, buy groceries, call my friend, and study Python. The website should be finished before Thursday."
+              placeholder="Anything on your mind… e.g. Dentist, Tue 3 PM, Park St clinic. Add time, place, date & other details — leave any out."
               className="input min-h-28"
             />
             {error ? <p className="text-sm text-[var(--danger)]">{error}</p> : null}
@@ -376,6 +376,7 @@ function SuggestionCard({
           <input
             value={suggestion.title}
             onChange={(e) => onChange({ title: e.target.value })}
+            placeholder="What needs to happen? e.g. Dentist — Park St clinic"
             className="input py-2 font-medium"
           />
           {suggestion.needs_clarification && suggestion.clarification_question ? (

@@ -116,6 +116,28 @@ export default function LoginPage() {
               {loading ? "Logging in…" : "Log in"}
             </button>
 
+            {/* Shared disposable tester account (no admin, no real data). */}
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5 text-xs text-[var(--text-muted)]">
+              <p className="font-semibold text-[var(--text)]">Demo tester account (this instance)</p>
+              <p className="mt-1">
+                Email: <code className="rounded bg-[var(--surface)] px-1 py-0.5 text-[var(--text)]">tester@example.com</code>
+              </p>
+              <p className="mt-0.5">
+                Password: <code className="rounded bg-[var(--surface)] px-1 py-0.5 text-[var(--text)]">tester-pass-123</code>
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail("tester@example.com");
+                  setPassword("tester-pass-123");
+                  setError(null);
+                }}
+                className="mt-2 font-medium text-[var(--accent)] hover:underline"
+              >
+                Fill in tester details
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => {

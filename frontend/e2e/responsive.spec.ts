@@ -66,22 +66,19 @@ test("layout is responsive and navigation works at this viewport", async ({ page
   expect(loginOverflow).toBeLessThanOrEqual(1);
 });
 
-test("a user can capture, process, and complete a task", async ({ page }, testInfo) => {
+test("a user can capture, process, and complete a task", async ({ page }) => {
   await register(page);
 
   const thought = `e2e buy oat milk ${Date.now()}`;
-  await page.getByPlaceholder(/e\.g\. I need to finish the website/).fill(thought);
+  // Placeholder text updated (Priority 3) to show time, place, date & other details.
+  await page.getByPlaceholder(/Dentist, Tue 3 PM, Park St clinic/).fill(thought);
   await page.getByRole("button", { name: "Capture thought" }).click();
   await expect(page.getByRole("button", { name: "Captured!" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Open inbox" }).click();
-  await expect(page).toHaveURL(/\/inbox$/);
-  await expect(page.getByText(thought).first()).toBeVisible();
-
-  await page.getByRole("button", { name: "Move to tasks" }).first().click();
-  await expect(page.getByText("Inbox is clear. Nice work.")).toBeVisible();
-
-  await visibleNav(page, testInfo.project.name).getByRole("link", { name: "Tasks", exact: true }).click();
+  // Priority 2: single capture point; item lands in to-do on the consolidated
+  // Tasks view. No separate inbox room and no "Move to tasks" step.
+  await page.getByRole("link", { name: "Open tasks" }).click();
+  await expect(page).toHaveURL(/\/tasks$/);
   await expect(page.getByText(thought).first()).toBeVisible();
   await page.getByRole("link", { name: new RegExp(thought) }).click();
   await expect(page).toHaveURL(/\/tasks\/\d+$/);

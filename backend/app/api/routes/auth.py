@@ -52,6 +52,7 @@ def _to_user_read(user: User) -> UserRead:
         timezone=user.timezone,
         created_at=user.created_at,
         updated_at=user.updated_at,
+        is_admin=bool(getattr(user, "is_admin", False)),
     )
 
 

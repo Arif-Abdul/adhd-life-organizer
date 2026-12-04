@@ -37,6 +37,11 @@ jobs:
         working-directory: frontend
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.NEXT_PUBLIC_API_URL || 'http://localhost:8000' }}
+          # Feedback transport on the static build. `database` uses this app's
+          # POST /api/v1/feedback (requires the updated backend + migrations 0008/0009).
+          # `google-apps-script` uses NEXT_PUBLIC_FEEDBACK_ENDPOINT. Unset = no-op.
+          NEXT_PUBLIC_FEEDBACK_TRANSPORT: ${{ vars.NEXT_PUBLIC_FEEDBACK_TRANSPORT || '' }}
+          NEXT_PUBLIC_FEEDBACK_ENDPOINT: ${{ vars.NEXT_PUBLIC_FEEDBACK_ENDPOINT || '' }}
 
       - name: Setup Pages
         uses: actions/configure-pages@v5

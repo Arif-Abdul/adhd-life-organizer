@@ -36,6 +36,8 @@ function FocusContent() {
   const [durationMinutes, setDurationMinutes] = useState<number>(10);
   const [secondsLeft, setSecondsLeft] = useState<number>(10 * 60);
   const [running, setRunning] = useState(false);
+  // Custom blank field: user types any time (minutes); preset options below stay.
+  const [customMinutes, setCustomMinutes] = useState<string>("");
 
   const loadFocusTask = useCallback(async () => {
     setLoading(true);
@@ -104,6 +106,15 @@ function FocusContent() {
     setDurationMinutes(mins);
     setSecondsLeft(mins * 60);
     setNotice(null);
+  }
+
+  function applyCustomTimer(e?: React.FormEvent) {
+    e?.preventDefault();
+    const mins = Number(customMinutes);
+    if (!Number.isFinite(mins) || mins <= 0) return;
+    // Round to nearest whole minute; allow any custom time.
+    selectTimer(Math.max(1, Math.round(mins)), timerMode);
+    setCustomMinutes("");
   }
 
   async function onToggleNextSubtask() {
@@ -224,6 +235,26 @@ function FocusContent() {
               <p className="font-mono text-4xl font-bold tracking-tight text-[var(--text)]">
                 {formatClock(secondsLeft)}
               </p>
+              {/* Custom time: blank field, user types any minutes; presets below. */}
+              <form onSubmit={applyCustomTimer} className="flex flex-wrap items-center justify-center gap-2">
+                <label className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+                  Custom time
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    inputMode="numeric"
+                    value={customMinutes}
+                    onChange={(e) => setCustomMinutes(e.target.value)}
+                    placeholder="min"
+                    aria-label="Custom timer minutes"
+                    className="input h-8 w-20 py-1 text-center text-sm"
+                  />
+                </label>
+                <button type="submit" disabled={!customMinutes.trim()} className="btn-secondary h-8 px-3 text-xs">
+                  Set
+                </button>
+              </form>
               <div className="flex flex-wrap justify-center gap-2">
                 {[10, 15, 25].map((mins) => (
                   <button

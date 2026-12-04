@@ -13,6 +13,8 @@ export interface User {
   timezone: string;
   created_at: string;
   updated_at: string | null;
+  /** Admin grants feedback viewing only (GET /api/v1/feedback); no other privilege. */
+  is_admin?: boolean;
 }
 
 export interface LoginResponse {
@@ -436,6 +438,27 @@ export async function logout(): Promise<void> {
 
 export async function me(): Promise<User> {
   return request<User>("/auth/me");
+}
+
+/** Admin-only (`is_admin`): list all feedback. 403 for non-admins. */
+export interface FeedbackItem {
+  id: number;
+  created_at: string;
+  feature: string | null;
+  page: string | null;
+  feedback: string;
+  device: string | null;
+  url: string | null;
+  user_agent: string | null;
+  language: string | null;
+  timezone: string | null;
+  screen: string | null;
+  client_timestamp: string | null;
+  user_id: number | null;
+}
+
+export async function listFeedback(): Promise<FeedbackItem[]> {
+  return request<FeedbackItem[]>("/feedback");
 }
 
 export async function updateMe(input: { display_name?: string | null; timezone?: string }): Promise<User> {

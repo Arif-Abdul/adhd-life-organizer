@@ -136,7 +136,9 @@ export default function DashboardPage() {
     try {
       const created = await createTask({
         title: thought.trim().slice(0, 120),
-        status: "Inbox",
+        // Priority 2: single capture point; captured items land in to-do,
+        // not a separate inbox room. Schedule onto calendar in place.
+        status: "To do",
         source_text: thought.trim(),
       });
       setTasks((prev) => [created, ...prev]);
@@ -328,15 +330,15 @@ export default function DashboardPage() {
         <section className="card p-5 sm:p-6">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="section-kicker">Quick capture</h2>
-            <Link href="/inbox" className="text-xs font-medium text-[var(--accent)] hover:underline">
-              Open inbox
+            <Link href="/tasks" className="text-xs font-medium text-[var(--accent)] hover:underline">
+              Open tasks
             </Link>
           </div>
           <form onSubmit={onCapture} className="flex flex-col gap-3">
             <textarea
               value={thought}
               onChange={(e) => setThought(e.target.value)}
-              placeholder="e.g. I need to finish the website, buy groceries, call my friend, and study Python. The website should be finished before Thursday."
+              placeholder="e.g. Dentist, Tue 3 PM, Park St clinic — add time, place, date & other details; leave any out"
               className="input min-h-24"
             />
             <div className="flex flex-wrap items-center gap-3">
