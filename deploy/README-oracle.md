@@ -24,7 +24,7 @@ There are two supported paths:
    sudo chown $USER:$USER /opt/adhd-life-organizer
    git clone https://github.com/Arif-Abdul/adhd-life-organizer.git /opt/adhd-life-organizer
    cd /opt/adhd-life-organizer
-   cp deploy/.env.funnel.example .env
+   cp deploy/env.funnel.example .env
    nano .env   # SECRET_KEY, BACKEND_URL, CORS_ORIGINS, AI key (optional)
    ```
 
@@ -125,3 +125,4 @@ docker compose -f deploy/docker-compose.oracle.yml --env-file .env up -d --build
 - Postgres data is stored in the `pgdata` Docker volume.
 - Keep `.env` private; never commit it.
 - If you use Google Calendar, set Google OAuth redirect to `https://api.your-domain.com/api/v1/calendar/google/callback`.
+
