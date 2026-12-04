@@ -10,6 +10,8 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:3000"
     backend_url: str = "http://localhost:8000"
+    # Comma-separated extra CORS origins (e.g. GitHub Pages URL)
+    cors_origins: str = ""
 
     # In-memory rate limiting for auth, task writes, and AI endpoints.
     rate_limit_max_requests: int = 10

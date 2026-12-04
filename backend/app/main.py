@@ -11,6 +11,10 @@ app = FastAPI(title="ADHD Life Organizer API", version="0.1.0")
 allowed_origins = {settings.frontend_url.rstrip("/")}
 if settings.environment != "production":
     allowed_origins.update({"http://localhost:3000", "http://127.0.0.1:3000"})
+for origin in settings.cors_origins.split(","):
+    o = origin.strip().rstrip("/")
+    if o:
+        allowed_origins.add(o)
 allowed_origins.discard("")
 
 app.add_middleware(
