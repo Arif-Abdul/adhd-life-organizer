@@ -45,3 +45,6 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Source logo exports (optimized copy lives at frontend/public/logo.png)
+/ADHD_Life_Organizer_logo_design_*.png
