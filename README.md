@@ -3,6 +3,18 @@
 A calm, privacy-minded life organizer for people with ADHD: capture messy thoughts,
 turn them into realistic tasks, and always have one clear next step.
 
+## Live deployment
+
+- **App:** <https://arif-abdul.github.io/adhd-life-organizer/>
+- **API:** <https://trade.tail4d22d4.ts.net> (health: `/api/v1/health`)
+
+The frontend is a static Next.js export on GitHub Pages. The FastAPI backend runs
+on an Oracle Cloud Free Tier VM behind a Tailscale Funnel HTTPS endpoint, with
+SQLite stored in a Docker volume. Register a new account on the live app to try it.
+
+See [`deploy/README-oracle.md`](deploy/README-oracle.md) for the deployment steps
+(including the public-ports/Caddy variant).
+
 ## Status
 
 - Milestone 1 — Foundation: complete
